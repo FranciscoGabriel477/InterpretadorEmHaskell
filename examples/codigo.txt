@@ -1,0 +1,32 @@
+func merge (left, right)
+
+    result = lista_vazia
+    i,j = 0,0
+    lsize, rsize= size(left), size(right)
+
+    while i < lsize and j < rsize do
+        if left[i] <= right[j] then
+            add(result, left[i++])
+        else
+            add(result,right[j++])
+
+    if i < size(left) then
+        extend(result,slice(left,i,lsize)) 
+    else
+        extend(result,slice(right,j,rsize))
+    
+    return result
+
+func mergeSort(arr)
+
+    if size(arr) < 2 then
+        return arr
+    
+    mid = size(arr)/2
+
+    left = mergeSort(slice(arr,0,mid))
+    right= mergeSort(slice(arr,mid,size(arr)))
+
+    return merge(left,right) 
+
+
