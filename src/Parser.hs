@@ -9,25 +9,23 @@ import ParserToken
 -- não terminais
 program :: ParsecT [Token] st IO [Token]
 program = do
-            a <- funcDecls
+            fs <- funcDecls
             eof
-            return a
+            return fs
 
 funcDecls :: ParsecT [Token] st IO [Token]
-funcDecls = (do
-               f1 <- funcDecl
-               f2 <- funcDecls <|> return []
-               return (f1 ++ f2))
-            <|>
-            (do f1 <- stmt
-                return f1)
+funcDecls = do
+               f <- funcDecl
+               fs <- funcDecls <|> return []
+               return (f ++ fs)
+
 funcDecl :: ParsecT [Token] st IO [Token]
 funcDecl = do
-              f1 <- funcToken
+              ft <- funcToken
               id <- idToken
               pa <- funcParams
-              s1 <- stmts
-              return (f1:id:pa ++ s1)
+              sts <- stmts
+              return (ft:id:pa ++ sts)
 
 funcParams :: ParsecT [Token] st IO [Token]
 funcParams = do
@@ -48,9 +46,9 @@ iDs = do
 
 stmts :: ParsecT [Token] st IO [Token]
 stmts =  do 
-            s1 <- stmt
+            st <- stmt
             rest <- stmts <|> return []
-            return (s1++rest)
+            return (st++rest)
 
 
 
@@ -59,64 +57,65 @@ stmt = (try assignment) <|> loop <|> decision <|> returnStmt <|> (try increment)
 
 assignment :: ParsecT [Token] st IO [Token]
 assignment = do
-          a <- iDs
-          b <- assignToken
-          c <- expressions
-          return (a ++ [b] ++ c)
+          ids <- iDs
+          as <- assignToken
+          exps <- expressions
+          return (ids ++ [as] ++ exps)
 
 loop :: ParsecT [Token] st IO [Token]
 loop = do
-          a <- whileToken
-          b <- expression
-          c <- doToken
-          d <- stmts
-          return (a:b ++ c:d)
+          wt <- whileToken
+          exp <- expression
+          dt <- doToken
+          sts <- stmts
+          return (wt:exp ++ dt:sts)
 
 decision :: ParsecT [Token] st IO [Token]
 decision =do
-            a <- ifToken
-            b <- expression
-            c <- thenToken
-            d <- stmts
-            elseIfPart <- many (do
-                                  e <- elseIfToken
-                                  exp <- expression
-                                  f <-stmts
-                                  return(e:exp ++ f))
+            ift <- ifToken
+            exp <- expression
+            tt <- thenToken
+            sts <- stmts
+          
             elsePart <- (do
-                            e <- elseToken
-                            f <- stmts
-                            return (e:f))
+                            eif<- many (do
+                                          eift <- elseIfToken
+                                          exp <- expression
+                                          sts <-stmts
+                                          return(eift:exp ++ sts))
+                            et <- elseToken
+                            sts <- stmts
+                            return (concat eif ++ et:sts))
                         <|> return []
-            return (a:b ++ c:d ++ (concat elseIfPart) ++ elsePart)
+            return (ift:exp ++ tt:sts ++ elsePart)
 
 returnStmt :: ParsecT [Token] st IO [Token]
 returnStmt = do 
-               a <- returnToken
-               b <- expression
-               return(a:b)
+               rt <- returnToken
+               exp <- expression
+               return(rt:exp)
 
 increment :: ParsecT [Token] st IO [Token]
 increment = (do 
-               a <- incrementToken
-               b <- idToken
-               return(a:[b]))
+               it <- incrementToken
+               idt <- idToken
+               return(it:[idt]))
             <|>
             (do 
-               a <- idToken
-               b <- incrementToken
-               return(a:[b]))
+               idt <- idToken
+               it <- incrementToken
+               return(idt:[it]))
                
 decrement :: ParsecT [Token] st IO [Token]
 decrement = (do 
-               a <- decrementToken
-               b <- idToken
-               return(a:[b]))
+               dt <- decrementToken
+               id <- idToken
+               return(dt:[id]))
             <|>
             (do 
-               a <- idToken
-               b <- decrementToken
-               return(a:[b]))
+               id <- idToken
+               dt <- decrementToken
+               return(id:[dt]))
 
 expression :: ParsecT [Token] st IO [Token]
 expression = do
