@@ -1,4 +1,4 @@
-func merge (left, right)
+func merge (left: list[int], right: list[int]) -> list[int]
 
     result = lista_vazia
     i,j = 0,0
@@ -9,24 +9,27 @@ func merge (left, right)
             add(result, left[i++])
         else
             add(result,right[j++])
+        endif
 
     if i < size(left) then
-        extend(result,slice(left,i,lsize)) 
+        extend(result,slice(left,i,lsize))
     else
         extend(result,slice(right,j,rsize))
-    
+    endif
+
     return result
 
-func mergeSort(arr)
+func mergeSort(arr: list[int]) -> list[int]
 
     if size(arr) < 2 then
         return arr
-    
+    endif
+
     mid = size(arr)/2
 
     left = mergeSort(slice(arr,0,mid))
     right= mergeSort(slice(arr,mid,size(arr)))
 
-    return merge(left,right) 
+    return merge(left,right)
 
 

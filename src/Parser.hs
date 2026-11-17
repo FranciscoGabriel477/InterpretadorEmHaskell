@@ -37,17 +37,17 @@ funcParams = do
                 return (p1:ids ++ [p2])
 
 iDs :: ParsecT [Token] st IO [Token]
-iDs = do  
+iDs = do
           id <- idToken
           rest <- many (
              do
-              co <- commaToken 
+              co <- commaToken
               cont <- iDs
               return(co:cont))
           return (id:concat rest)
 
 stmts :: ParsecT [Token] st IO [Token]
-stmts =  do 
+stmts =  do
             s1 <- stmt
             rest <- stmts <|> return []
             return (s1++rest)
@@ -88,32 +88,33 @@ decision =do
                             f <- stmts
                             return (e:f))
                         <|> return []
-            return (a:b ++ c:d ++ (concat elseIfPart) ++ elsePart)
+            endif <- endIfToken
+            return (a:b ++ c:d ++ (concat elseIfPart) ++ elsePart ++ [endif])
 
 returnStmt :: ParsecT [Token] st IO [Token]
-returnStmt = do 
+returnStmt = do
                a <- returnToken
                b <- expression
                return(a:b)
 
 increment :: ParsecT [Token] st IO [Token]
-increment = (do 
+increment = (do
                a <- incrementToken
                b <- idToken
                return(a:[b]))
             <|>
-            (do 
+            (do
                a <- idToken
                b <- incrementToken
                return(a:[b]))
-               
+
 decrement :: ParsecT [Token] st IO [Token]
-decrement = (do 
+decrement = (do
                a <- decrementToken
                b <- idToken
                return(a:[b]))
             <|>
-            (do 
+            (do
                a <- idToken
                b <- decrementToken
                return(a:[b]))
@@ -207,7 +208,7 @@ literalExp = do
               return [lit]
 
 functionCall :: ParsecT [Token] st IO [Token]
-functionCall = do 
+functionCall = do
                   id <- idToken
                   rest <- paramsToCall
                   return(id:rest)
@@ -220,7 +221,7 @@ paramsToCall = do
                   return ( lp:exps ++ [rp])
 
 expressions  :: ParsecT [Token] st IO [Token]
-expressions = 
+expressions =
               do
               exp <- expression
               rest <- many (do
@@ -230,7 +231,7 @@ expressions =
               return(exp ++ concat rest)
 
 containerAccess ::ParsecT [Token] st IO [Token]
-containerAccess = do 
+containerAccess = do
                     id <- idToken
                     acc <- access
                     return (id:acc)

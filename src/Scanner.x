@@ -30,6 +30,7 @@ tokens :-
   if                                     { \p s -> Token p If}
   else                                   { \p s -> Token p Else}
   elif                                   { \p s -> Token p ElseIf}
+  endif                                   { \p s -> Token p Endif}
   then                                   { \p s -> Token p Then}
   while                                  { \p s -> Token p While}
   do                                     { \p s -> Token p Do}
@@ -80,12 +81,13 @@ data TokenClass =
   RightParentesis |
   LeftBracket |
   RightBracket |
-  Assign | 
-  Return | 
-  And | 
-  Or | 
+  Assign |
+  Return |
+  And |
+  Or |
   If |
   Else |
+  Endif |
   ElseIf |
   Then |
   Print |

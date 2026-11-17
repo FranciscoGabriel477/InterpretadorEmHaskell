@@ -3,21 +3,23 @@ module ParserToken where
 import Scanner
 import Text.Parsec
 import Text.Parsec.Pos
+
 -- parsers para os tokens
 
 genGetToken :: TokenClass -> (Token -> Maybe Token)
 genGetToken expectedTc = \t ->
-                  case t of
-                    Token _ actualTc -> 
-                      if actualTc == expectedTc 
-                        then Just t 
-                        else Nothing
-                    _ -> Nothing
+  case t of
+    Token _ actualTc ->
+      if actualTc == expectedTc
+        then Just t
+        else Nothing
+    _ -> Nothing
 
 idToken :: ParsecT [Token] st IO Token
-idToken = tokenPrim show update_pos get_token where
-  get_token token@(Token p (Id x)) = Just token
-  get_token _  = Nothing
+idToken = tokenPrim show update_pos get_token
+  where
+    get_token token@(Token p (Id x)) = Just token
+    get_token _ = Nothing
 
 semiColonToken :: ParsecT [Token] st IO Token
 semiColonToken = tokenPrim show update_pos (genGetToken SemiColon)
@@ -61,6 +63,9 @@ elseIfToken = tokenPrim show update_pos (genGetToken ElseIf)
 thenToken :: ParsecT [Token] st IO Token
 thenToken = tokenPrim show update_pos (genGetToken Then)
 
+endIfToken :: ParsecT [Token] st IO Token
+endIfToken = tokenPrim show update_pos (genGetToken Endif)
+
 whileToken :: ParsecT [Token] st IO Token
 whileToken = tokenPrim show update_pos (genGetToken While)
 
@@ -92,7 +97,7 @@ andToken :: ParsecT [Token] st IO Token
 andToken = tokenPrim show update_pos (genGetToken And)
 
 plusToken :: ParsecT [Token] st IO Token
-plusToken = tokenPrim show  update_pos (genGetToken Plus)
+plusToken = tokenPrim show update_pos (genGetToken Plus)
 
 minusToken :: ParsecT [Token] st IO Token
 minusToken = tokenPrim show update_pos (genGetToken Minus)
@@ -116,34 +121,40 @@ decrementToken :: ParsecT [Token] st IO Token
 decrementToken = tokenPrim show update_pos (genGetToken Decrement)
 
 intToken :: ParsecT [Token] st IO Token
-intToken = tokenPrim show update_pos get_token where
-  get_token token@(Token _ (Int x)) = Just token
-  get_token _ = Nothing
+intToken = tokenPrim show update_pos get_token
+  where
+    get_token token@(Token _ (Int x)) = Just token
+    get_token _ = Nothing
 
 charToken :: ParsecT [Token] st IO Token
-charToken = tokenPrim show update_pos get_token where
-  get_token token@(Token _ (Char x)) = Just token
-  get_token _ = Nothing
+charToken = tokenPrim show update_pos get_token
+  where
+    get_token token@(Token _ (Char x)) = Just token
+    get_token _ = Nothing
 
 boolToken :: ParsecT [Token] st IO Token
-boolToken = tokenPrim show update_pos get_token where
-  get_token token@(Token _ (Bool x)) = Just token
-  get_token _ = Nothing
+boolToken = tokenPrim show update_pos get_token
+  where
+    get_token token@(Token _ (Bool x)) = Just token
+    get_token _ = Nothing
 
 floatToken :: ParsecT [Token] st IO Token
-floatToken = tokenPrim show update_pos get_token where
-  get_token token@(Token _ (Float x)) = Just token
-  get_token _ = Nothing
+floatToken = tokenPrim show update_pos get_token
+  where
+    get_token token@(Token _ (Float x)) = Just token
+    get_token _ = Nothing
 
 stringToken :: ParsecT [Token] st IO Token
-stringToken = tokenPrim show update_pos get_token where
-  get_token token@(Token _ (String x)) = Just token
-  get_token _ = Nothing
+stringToken = tokenPrim show update_pos get_token
+  where
+    get_token token@(Token _ (String x)) = Just token
+    get_token _ = Nothing
 
 typeToken :: ParsecT [Token] st IO Token
-typeToken = tokenPrim show update_pos get_token where
-  get_token token@(Token _ (Type x)) = Just token
-  get_token _ = Nothing
+typeToken = tokenPrim show update_pos get_token
+  where
+    get_token token@(Token _ (Type x)) = Just token
+    get_token _ = Nothing
 
 update_pos :: SourcePos -> Token -> [Token] -> SourcePos
 update_pos sp _ (Token (AlexPn _ line col) _ : _) = newPos (sourceName sp) line col
