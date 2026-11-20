@@ -39,8 +39,8 @@ tokens :-
   and                                    { \p s -> Token p And}
   \>                                     { \p s -> Token p Greater}
   \<                                     { \p s -> Token p Less   }
-  \<=                                    { \p s -> Token p GreaterEq}
-  \>=                                    { \p s -> Token p LessEq}
+  \>=                                    { \p s -> Token p GreaterEq}
+  \<=                                    { \p s -> Token p LessEq}
   \==                                    { \p s -> Token p Equal}
   \+                                     { \p s -> Token p Plus}
   \-                                     { \p s -> Token p Minus}

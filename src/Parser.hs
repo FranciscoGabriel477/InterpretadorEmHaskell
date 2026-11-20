@@ -2,24 +2,26 @@
 module Main (main) where
 
 import Scanner
+import State 
 import Text.Parsec
 import Text.Parsec.Pos
 import ParserToken
+import Control.Monad.IO.Class (MonadIO(liftIO))
 
 -- não terminais
-program :: ParsecT [Token] st IO [Token]
+program :: ParsecT [Token] ProgramState IO [Token]
 program = do
             fs <- funcDecls
             eof
             return fs
 
-funcDecls :: ParsecT [Token] st IO [Token]
+funcDecls :: ParsecT [Token] ProgramState IO [Token]
 funcDecls = do
                f <- funcDecl
                fs <- funcDecls <|> return []
                return (f ++ fs)
 
-funcDecl :: ParsecT [Token] st IO [Token]
+funcDecl :: ParsecT [Token] ProgramState IO [Token]
 funcDecl = do
               ft <- funcToken
               id <- idToken
@@ -27,14 +29,14 @@ funcDecl = do
               sts <- stmts
               return (ft:id:pa ++ sts)
 
-funcParams :: ParsecT [Token] st IO [Token]
+funcParams :: ParsecT [Token] ProgramState IO [Token]
 funcParams = do
                 p1 <- leftParentesisToken
                 ids <- iDs <|> return []
                 p2 <- rightParentesisToken
                 return (p1:ids ++ [p2])
 
-iDs :: ParsecT [Token] st IO [Token]
+iDs :: ParsecT [Token] ProgramState IO [Token]
 iDs = do  
           id <- idToken
           rest <- many (
@@ -44,33 +46,56 @@ iDs = do
               return(co:cont))
           return (id:concat rest)
 
-stmts :: ParsecT [Token] st IO [Token]
+stmts :: ParsecT [Token] ProgramState IO [Token]
 stmts =  do 
             st <- stmt
             rest <- stmts <|> return []
             return (st++rest)
 
+stmt :: ParsecT [Token] ProgramState IO [Token]
+stmt = (try assignment) 
+        <|> loop 
+        <|> decision 
+        <|> (do 
+              rt<-returnStmt
+              return(fst rt)) 
+        <|> (try (do 
+                    inc <- increment
+                    return(fst inc) )) 
+        <|> (try (do
+                    dec <- decrement
+                    return(fst dec))) 
+        <|> (try (do
+                    fc <- functionCall
+                    return(fst fc)))
 
+--assignment :: ParsecT [Token] ProgramState IO [Token]
+--assignment = do
+  --        ids <- iDs
+    --      as <- assignToken
+      --    exps <- expressions
+        --  return (ids ++ [as] ++ exps)
 
-stmt :: ParsecT [Token] st IO [Token]
-stmt = (try assignment) <|> loop <|> decision <|> returnStmt <|> (try increment) <|> (try decrement) <|> (try functionCall)
-
-assignment :: ParsecT [Token] st IO [Token]
+assignment :: ParsecT [Token] ProgramState IO [Token]
 assignment = do
-          ids <- iDs
+          ida <- idToken
           as <- assignToken
-          exps <- expressions
-          return (ids ++ [as] ++ exps)
+          exp <- expression
+          let Token _ (Id s) = ida
+          updateState (variable_insert (s,getType (snd exp),snd exp))
+          s<-getState
+          liftIO (print s)
+          return (ida:[as] ++ (fst exp))
 
-loop :: ParsecT [Token] st IO [Token]
+loop :: ParsecT [Token] ProgramState IO [Token]
 loop = do
           wt <- whileToken
           exp <- expression
           dt <- doToken
           sts <- stmts
-          return (wt:exp ++ dt:sts)
+          return (wt: (fst exp) ++ dt:sts)
 
-decision :: ParsecT [Token] st IO [Token]
+decision :: ParsecT [Token] ProgramState IO [Token]
 decision =do
             ift <- ifToken
             exp <- expression
@@ -82,97 +107,174 @@ decision =do
                                           eift <- elseIfToken
                                           exp <- expression
                                           sts <-stmts
-                                          return(eift:exp ++ sts))
+                                          return(eift:(fst exp) ++ sts))
                             et <- elseToken
                             sts <- stmts
                             return (concat eif ++ et:sts))
                         <|> return []
-            return (ift:exp ++ tt:sts ++ elsePart)
+            return (ift: (fst exp) ++ tt:sts ++ elsePart)
 
-returnStmt :: ParsecT [Token] st IO [Token]
+returnStmt :: ParsecT [Token] ProgramState IO ([Token],Value)
 returnStmt = do 
                rt <- returnToken
                exp <- expression
-               return(rt:exp)
+               return(rt:(fst exp),snd exp)
 
-increment :: ParsecT [Token] st IO [Token]
+increment :: ParsecT [Token] ProgramState IO ([Token],Value)
 increment = (do 
                it <- incrementToken
                idt <- idToken
-               return(it:[idt]))
+               return((it:[idt]),Unit))
             <|>
             (do 
                idt <- idToken
                it <- incrementToken
-               return(idt:[it]))
+               return((idt:[it]),Unit))
                
-decrement :: ParsecT [Token] st IO [Token]
+decrement :: ParsecT [Token] ProgramState IO ([Token],Value)
 decrement = (do 
                dt <- decrementToken
                id <- idToken
-               return(dt:[id]))
+               return((dt:[id]),Unit))
             <|>
             (do 
                id <- idToken
                dt <- decrementToken
-               return(id:[dt]))
+               return((id:[dt]),Unit))
 
-expression :: ParsecT [Token] st IO [Token]
+expression :: ParsecT [Token] ProgramState IO ([Token],Value)
 expression = do
-  t1 <- term1
+  t1 <- termAnd
   rest <- many (do
                   op <- orToken
-                  t2 <- term1
-                  return (op : t2))
-  return (t1 ++ concat rest)
+                  t2 <- termAnd
+                  return ((op : (fst t2)), snd t2))
+  let tokensRest= concat (fmap fst rest)
+  let result_value = case rest of
+                    [] -> snd t1
+                    _ -> calcOr ((snd t1):(fmap snd rest))
+  return (((fst t1) ++ tokensRest),result_value)
 
-term1 :: ParsecT [Token] st IO [Token]
-term1 = do
-  t1 <- term2
+termAnd :: ParsecT [Token] ProgramState IO ([Token],Value)
+termAnd = do
+  t1 <- termLess
   rest <- many (do
                   op <- andToken
-                  t2 <- term2
-                  return (op : t2))
-  return (t1 ++ concat rest)
+                  t2 <- termLess
+                  return ((op: (fst t2)),snd t2))
+  let tokensRest= concat (fmap fst rest)
+  let result_value = case rest of
+                    [] -> snd t1
+                    _ -> calcAnd ((snd t1):(fmap snd rest))
+  return (((fst t1) ++ tokensRest),result_value)
 
-term2 :: ParsecT [Token] st IO [Token]
-term2 = do
-  t1 <- term3
+termLess :: ParsecT [Token] ProgramState IO ([Token],Value)
+termLess = (try (do
+  t1 <- termLessEq
+  op <- lessToken
+  t2 <- termLessEq
+  return (fst t1 ++ fst t2,VBool (snd t1 < snd t2))))
+  <|>
+  (do
+    t1<-termLessEq
+    return t1)
+
+termLessEq :: ParsecT [Token] ProgramState IO ([Token],Value)
+termLessEq = (try (do
+  t1 <- termGreater
+  op <- lessEqToken
+  t2 <- termGreater
+  return (fst t1 ++ fst t2,VBool (snd t1 <= snd t2))))
+  <|>
+  (do
+    t1<-termGreater
+    return t1)
+
+termGreater :: ParsecT [Token] ProgramState IO ([Token],Value)
+termGreater =  (try (do
+  t1 <- termGreaterEq
+  op <- greaterToken
+  t2 <- termGreaterEq
+  return (fst t1 ++ fst t2,VBool (snd t1 > snd t2))))
+  <|>
+  (do
+    t1<-termGreaterEq
+    return t1)
+
+termGreaterEq :: ParsecT [Token] ProgramState IO ([Token],Value)
+termGreaterEq =  (try (do
+  t1 <- termEqual
+  op <- greaterEqToken
+  t2 <- termEqual
+  return (fst t1 ++ fst t2,VBool (snd t1 >= snd t2))))
+  <|>
+  (do
+    t1<-termEqual
+    return t1)
+
+termEqual :: ParsecT [Token] ProgramState IO ([Token],Value)
+termEqual =  (try (do
+  t1 <- termPlus
+  op <- equalToken
+  t2 <- termPlus
+  return (fst t1 ++ fst t2,VBool (snd t1 == snd t2))))
+  <|>
+  (do
+    t1<-termPlus
+    return t1)
+
+termPlus :: ParsecT [Token] ProgramState IO ([Token],Value)
+termPlus = do
+  t1 <- termMinus
   rest <- many (do
-                  op <- lessToken <|> lessEqToken <|> greaterToken <|> greaterEqToken <|> equalToken
-                  t2 <- term3
-                  return (op:t2))
-  return (t1 ++ concat rest)
+                  op <- plusToken
+                  t2 <- termMinus
+                  return ((op: (fst t2)),snd t2))
+  let tokensRest= concat (fmap fst rest)
+  let result_value =  case rest of
+                    [] -> snd t1
+                    _ -> calcSum ((snd t1):(fmap snd rest))
+  return (((fst t1) ++ tokensRest),result_value)
 
-term3 :: ParsecT [Token] st IO [Token]
-term3 = do
-  t1 <- term4
+termMinus :: ParsecT [Token] ProgramState IO ([Token],Value)
+termMinus = do
+  t1 <- termTimes
   rest <- many (do
-                  op <- plusToken <|> minusToken
-                  t2 <- term4
-                  return (op:t2))
-  return (t1 ++ concat rest)
+                  op <- minusToken
+                  t2 <- termTimes
+                  return ((op: (fst t2)),snd t2))
+  let tokensRest= concat (fmap fst rest)
+  let result_value = case rest of
+                    [] -> snd t1
+                    _ -> calcMinus ((snd t1):(fmap snd rest))
+  return (((fst t1) ++ tokensRest),result_value)
 
-term4 :: ParsecT [Token] st IO [Token]
-term4 = do
-  t1 <- term5
+termTimes :: ParsecT [Token] ProgramState IO ([Token],Value)
+termTimes = do
+  t1 <- termExponential
   rest <- many (do
                   op <- timesToken <|> divideToken <|> remainderToken
-                  t2 <- term5
-                  return (op : t2))
-  return (t1 ++ concat rest)
+                  t2 <- termExponential
+                  return ((op : (fst t2)), snd t2))
+  let tokensRest= concat (fmap fst rest)
+  let result_value =  case rest of
+                    [] -> snd t1
+                    _ -> calcProd ((snd t1):(fmap snd rest))
+  return (((fst t1) ++ tokensRest),result_value)
 
-term5 :: ParsecT [Token] st IO [Token]
-term5 = do
-  t1 <- term6
+termExponential :: ParsecT [Token] ProgramState IO ([Token],Value)
+termExponential = do
+  t1 <- termEnd
   rest <- many (do
                   op <- exponentialToken
-                  t2 <- term6
-                  return (op : t2))
-  return (t1 ++ concat rest)
+                  t2 <- termEnd
+                  return ((op : (fst t2)), snd t2))
+  let tokensRest= concat (fmap fst rest)
+  let result_value = snd t1
+  return (((fst t1) ++ tokensRest),result_value)
 
-term6 :: ParsecT [Token] st IO [Token]
-term6 = (try increment)
+termEnd :: ParsecT [Token] ProgramState IO ([Token],Value)
+termEnd = (try increment)
         <|>
         (try decrement)
         <|>
@@ -182,14 +284,17 @@ term6 = (try increment)
         <|>
         (do
             id <- idToken
-            return [id]
+            let Token _ (Id varName) = id
+            s <- getState
+            let (_,_,v) = var_search varName s 
+            return ([id],v)
         )
         <|>
         (try(do
             lp <- leftParentesisToken
             exp1 <- expression
             rp <- rightParentesisToken
-            return (lp : exp1 ++ [rp]))
+            return ((lp : (fst exp1) ++ [rp]),snd exp1))
         )
         <|>
         literalExp
@@ -197,28 +302,50 @@ term6 = (try increment)
         (do
             op <- minusToken
             exp1 <- expression
-            return (op : exp1)
+            return ((op : (fst exp1)),Unit)
         )
 
-literalExp :: ParsecT [Token] st IO [Token]
-literalExp = do
-              lit <- intToken <|> charToken <|> boolToken <|> floatToken <|> stringToken
-              return [lit]
+literalExp :: ParsecT [Token] ProgramState IO ([Token],Value)
+literalExp =  
+              (do
+                it<-intToken
+                let Token _ (Int v) =it
+                return ([it],VInt v)) 
+              <|> 
+              (do
+                ct <-charToken
+                let Token _ (Char c) = ct
+                return ([ct],VChar c)) 
+              <|> 
+              (do
+                bt<-boolToken
+                let Token _ (Bool b) = bt
+                return([bt], VBool b)) 
+              <|> 
+              (do
+                ft<-floatToken
+                let Token _ (Float f) = ft 
+                return([ft], VFloat f))
+              <|> 
+              (do 
+                st <- stringToken
+                let Token _ (String s) = st
+                return([st], (VString s)))
 
-functionCall :: ParsecT [Token] st IO [Token]
+functionCall :: ParsecT [Token] ProgramState IO ([Token],Value)
 functionCall = do 
                   id <- idToken
                   rest <- paramsToCall
-                  return(id:rest)
+                  return((id:rest),Unit)
 
-paramsToCall :: ParsecT [Token] st IO [Token]
+paramsToCall :: ParsecT [Token] ProgramState IO [Token]
 paramsToCall = do
                   lp <- leftParentesisToken
                   exps <- expressions <|> return []
                   rp <- rightParentesisToken
                   return ( lp:exps ++ [rp])
 
-expressions  :: ParsecT [Token] st IO [Token]
+expressions  :: ParsecT [Token] ProgramState IO [Token]
 expressions = 
               do
               exp <- expression
@@ -226,26 +353,24 @@ expressions =
                     co <- commaToken
                     exp1 <- expressions
                     return (co:exp1))
-              return(exp ++ concat rest)
+              return((fst exp) ++ concat rest)
 
-containerAccess ::ParsecT [Token] st IO [Token]
+containerAccess ::ParsecT [Token] ProgramState IO ([Token],Value)
 containerAccess = do 
                     id <- idToken
                     acc <- access
-                    return (id:acc)
+                    return ((id:(fst acc)),Unit)
 
-access ::ParsecT [Token] st IO [Token]
+access ::ParsecT [Token] ProgramState IO ([Token],Value)
 access = do
           lb <- leftBracketToken
-          exp1 <- expression
+          exp <- expression
           rb <- rightBracketToken
           rest <- many access
-          return(lb:exp1 ++ [rb] ++ concat rest)
-
-
+          return((lb:(fst exp) ++ rb:(concat (fmap fst rest))),Unit)
 
 parser :: [Token] -> IO (Either ParseError [Token])
-parser = runParserT program [] "Parsing error!"
+parser = runParserT program ([],[],[],False) "Parsing error!"
 
 main :: IO ()
 main = do
@@ -255,3 +380,4 @@ main = do
       { Left err -> print err;
         Right ans -> print ans
       }
+    return ()

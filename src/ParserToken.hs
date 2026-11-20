@@ -3,8 +3,8 @@ module ParserToken where
 import Scanner
 import Text.Parsec
 import Text.Parsec.Pos
--- parsers para os tokens
 
+-- parsers para os tokens
 genGetToken :: TokenClass -> (Token -> Maybe Token)
 genGetToken expectedTc = \t ->
                   case t of
@@ -12,7 +12,6 @@ genGetToken expectedTc = \t ->
                       if actualTc == expectedTc 
                         then Just t 
                         else Nothing
-                    _ -> Nothing
 
 idToken :: ParsecT [Token] st IO Token
 idToken = tokenPrim show update_pos get_token where

@@ -723,8 +723,8 @@ alex_table = Data.Array.listArray (0 :: Int, 6647)
   , 57
   , 57
   , 57
-  , 11
   , 10
+  , 11
   , 19
   , 20
   , 19
