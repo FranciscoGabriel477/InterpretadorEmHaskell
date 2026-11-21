@@ -28,10 +28,12 @@ tokens :-
   bool                                   { \p s -> Token p (Type s)}
   =                                      { \p s -> Token p Assign}
   if                                     { \p s -> Token p If}
+  endif                                  { \p s -> Token p EndIf}
   else                                   { \p s -> Token p Else}
   elif                                   { \p s -> Token p ElseIf}
   then                                   { \p s -> Token p Then}
   while                                  { \p s -> Token p While}
+  endwhile                               { \p s -> Token p EndWhile}
   do                                     { \p s -> Token p Do}
   print                                  { \p s -> Token p Print}
   return                                 { \p s -> Token p Return}
@@ -56,7 +58,7 @@ tokens :-
   $digit+ "." $digit+                    { \p s -> Token p (Float (read s))}
   $alpha [$alpha $digit \_ \']*          { \p s -> Token p (Id s)}
   \' $alpha \'                           { \p s -> Token p (Char (s !! 1))}
-  \" $alpha [$alpha $digit ! \_ \']* \"  { \p s -> Token p (String s)}
+  \" ($alpha [$alpha $digit ! \_ \']*) \"  { \p s -> Token p (String (init(tail s)))}
 
 {
 
@@ -75,6 +77,7 @@ data TokenClass =
   SemiColon |
   Comma |
   While |
+  EndWhile |
   Do |
   LeftParentesis |
   RightParentesis |
@@ -85,6 +88,7 @@ data TokenClass =
   And | 
   Or | 
   If |
+  EndIf |
   Else |
   ElseIf |
   Then |

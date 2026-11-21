@@ -69,6 +69,7 @@ calcSum (x:xs) = case  calcSum xs of
                 VInt r2 ->  case x of
                             VFloat r1 ->VFloat (r1+fromIntegral r2)
                             VInt r1 -> VInt (r1+r2) 
+
 calcMinus::[Value] -> Value
 calcMinus [] = VInt 0
 calcMinus (x:xs) = case  calcSum xs of
@@ -93,7 +94,9 @@ calcProd (x:xs) = case  calcProd xs of
 
 symtable_insert :: (String,Type,Value) -> VarTable-> VarTable
 symtable_insert symbol []  = [symbol]
-symtable_insert symbol symtable = symtable ++ [symbol]
+symtable_insert (id1, t1, v1) ((id2, t2 , v2):t) = 
+                               if id1 Prelude.== id2 then (id1,t1, v1) : t
+                               else (id2,t2, v2) : symtable_insert (id1, t1, v1) t
 
 symtable_update :: (String,Type,Value) -> VarTable-> VarTable
 symtable_update _ [] = error "variable not found"
@@ -130,3 +133,6 @@ var_search s ps =let (vt,ft,exs,act) = ps in
                     case vt of
                         [] -> error "Variable not found"
                         (id1,t1,v1):xs -> if s Prelude.== id1 then (id1,t1,v1) else var_search s (xs,ft,exs,act)     
+
+changeState :: ProgramState -> ProgramState -> ProgramState
+changeState ns _ = ns

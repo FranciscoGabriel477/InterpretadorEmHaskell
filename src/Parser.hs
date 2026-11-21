@@ -7,11 +7,14 @@ import Text.Parsec
 import Text.Parsec.Pos
 import ParserToken
 import Control.Monad.IO.Class (MonadIO(liftIO))
+import Text.Parsec.Token (GenLanguageDef(identStart))
 
 -- não terminais
 program :: ParsecT [Token] ProgramState IO [Token]
 program = do
             fs <- funcDecls
+            s<-getState
+            liftIO (print s)
             eof
             return fs
 
@@ -26,6 +29,12 @@ funcDecl = do
               ft <- funcToken
               id <- idToken
               pa <- funcParams
+
+              let Token _ (Id funcName) = id
+              s<- getState
+              let (vart,funct,exstack,_) = s
+              if funcName == "main" then updateState (changeState (vart,funct,exstack,True)) else return ()
+
               sts <- stmts
               return (ft:id:pa ++ sts)
 
@@ -68,6 +77,7 @@ stmt = (try assignment)
         <|> (try (do
                     fc <- functionCall
                     return(fst fc)))
+        <|> printp
 
 --assignment :: ParsecT [Token] ProgramState IO [Token]
 --assignment = do
@@ -81,10 +91,13 @@ assignment = do
           ida <- idToken
           as <- assignToken
           exp <- expression
-          let Token _ (Id s) = ida
-          updateState (variable_insert (s,getType (snd exp),snd exp))
-          s<-getState
-          liftIO (print s)
+
+          s <- getState 
+          let (_,_,_,active) = s
+          if active then (do
+                            let Token _ (Id s) = ida
+                            updateState (variable_insert (s,getType (snd exp),snd exp)))
+          else return ()
           return (ida:[as] ++ (fst exp))
 
 loop :: ParsecT [Token] ProgramState IO [Token]
@@ -93,7 +106,8 @@ loop = do
           exp <- expression
           dt <- doToken
           sts <- stmts
-          return (wt: (fst exp) ++ dt:sts)
+          ew <- endWhileToken
+          return (wt: (fst exp) ++ dt:sts ++ [ew])
 
 decision :: ParsecT [Token] ProgramState IO [Token]
 decision =do
@@ -112,13 +126,32 @@ decision =do
                             sts <- stmts
                             return (concat eif ++ et:sts))
                         <|> return []
-            return (ift: (fst exp) ++ tt:sts ++ elsePart)
+            
+            ei <- endIfToken
+            return (ift: (fst exp) ++ tt:sts ++ elsePart  ++ [ei])
 
 returnStmt :: ParsecT [Token] ProgramState IO ([Token],Value)
 returnStmt = do 
                rt <- returnToken
                exp <- expression
                return(rt:(fst exp),snd exp)
+
+printp :: ParsecT [Token] ProgramState IO [Token]
+printp = do
+            pt<- printToken
+            exp <- expression
+            s <- getState
+            let (_,_,_,active) = s
+            if active then (do
+                              let (_,v) = exp
+                              case v of
+                                  VInt a -> liftIO (Prelude.print a)
+                                  VFloat a -> liftIO (Prelude.print a)
+                                  VChar a -> liftIO (Prelude.print a)
+                                  VBool a -> liftIO (Prelude.print a)
+                                  VString a -> liftIO (Prelude.print a))
+            else return ()
+            return (pt:(fst exp))
 
 increment :: ParsecT [Token] ProgramState IO ([Token],Value)
 increment = (do 
@@ -150,9 +183,14 @@ expression = do
                   t2 <- termAnd
                   return ((op : (fst t2)), snd t2))
   let tokensRest= concat (fmap fst rest)
-  let result_value = case rest of
-                    [] -> snd t1
-                    _ -> calcOr ((snd t1):(fmap snd rest))
+  s<-getState
+  let (_,_,_,active) = s
+  let result_value = if active then 
+                      case rest of
+                        [] -> snd t1
+                        _ -> calcOr ((snd t1):(fmap snd rest))
+                     else Unit
+
   return (((fst t1) ++ tokensRest),result_value)
 
 termAnd :: ParsecT [Token] ProgramState IO ([Token],Value)
@@ -163,9 +201,15 @@ termAnd = do
                   t2 <- termLess
                   return ((op: (fst t2)),snd t2))
   let tokensRest= concat (fmap fst rest)
-  let result_value = case rest of
-                    [] -> snd t1
-                    _ -> calcAnd ((snd t1):(fmap snd rest))
+
+  s<-getState
+  let (_,_,_,active) = s
+  let result_value =if active then
+                     case rest of
+                      [] -> snd t1
+                      _ -> calcAnd ((snd t1):(fmap snd rest))
+                    else  Unit
+
   return (((fst t1) ++ tokensRest),result_value)
 
 termLess :: ParsecT [Token] ProgramState IO ([Token],Value)
@@ -173,7 +217,12 @@ termLess = (try (do
   t1 <- termLessEq
   op <- lessToken
   t2 <- termLessEq
-  return (fst t1 ++ fst t2,VBool (snd t1 < snd t2))))
+
+  s<-getState
+  let (_,_,_,active) = s
+  let result_value = if active then VBool (snd t1 < snd t2) else Unit
+
+  return (fst t1 ++ fst t2,result_value)))
   <|>
   (do
     t1<-termLessEq
@@ -184,7 +233,12 @@ termLessEq = (try (do
   t1 <- termGreater
   op <- lessEqToken
   t2 <- termGreater
-  return (fst t1 ++ fst t2,VBool (snd t1 <= snd t2))))
+
+  s<-getState
+  let (_,_,_,active) = s
+  let result_value = if active then VBool (snd t1 <= snd t2) else Unit
+
+  return (fst t1 ++ fst t2,result_value)))
   <|>
   (do
     t1<-termGreater
@@ -195,7 +249,12 @@ termGreater =  (try (do
   t1 <- termGreaterEq
   op <- greaterToken
   t2 <- termGreaterEq
-  return (fst t1 ++ fst t2,VBool (snd t1 > snd t2))))
+
+  s<-getState
+  let (_,_,_,active) = s
+  let result_value = if active then VBool (snd t1 > snd t2) else Unit
+
+  return (fst t1 ++ fst t2,result_value)))
   <|>
   (do
     t1<-termGreaterEq
@@ -206,7 +265,12 @@ termGreaterEq =  (try (do
   t1 <- termEqual
   op <- greaterEqToken
   t2 <- termEqual
-  return (fst t1 ++ fst t2,VBool (snd t1 >= snd t2))))
+
+  s<-getState
+  let (_,_,_,active) = s
+  let result_value = if active then VBool (snd t1 >= snd t2) else Unit
+
+  return (fst t1 ++ fst t2,result_value)))
   <|>
   (do
     t1<-termEqual
@@ -217,7 +281,12 @@ termEqual =  (try (do
   t1 <- termPlus
   op <- equalToken
   t2 <- termPlus
-  return (fst t1 ++ fst t2,VBool (snd t1 == snd t2))))
+
+  s<-getState
+  let (_,_,_,active) = s
+  let result_value = if active then VBool (snd t1 == snd t2) else Unit
+
+  return (fst t1 ++ fst t2,result_value)))
   <|>
   (do
     t1<-termPlus
@@ -231,9 +300,15 @@ termPlus = do
                   t2 <- termMinus
                   return ((op: (fst t2)),snd t2))
   let tokensRest= concat (fmap fst rest)
-  let result_value =  case rest of
-                    [] -> snd t1
-                    _ -> calcSum ((snd t1):(fmap snd rest))
+
+  s<-getState
+  let (_,_,_,active) = s
+  let result_value =  if active then
+                        case rest of
+                          [] -> snd t1
+                          _ -> calcSum ((snd t1):(fmap snd rest))
+                      else Unit
+
   return (((fst t1) ++ tokensRest),result_value)
 
 termMinus :: ParsecT [Token] ProgramState IO ([Token],Value)
@@ -244,9 +319,15 @@ termMinus = do
                   t2 <- termTimes
                   return ((op: (fst t2)),snd t2))
   let tokensRest= concat (fmap fst rest)
-  let result_value = case rest of
-                    [] -> snd t1
-                    _ -> calcMinus ((snd t1):(fmap snd rest))
+
+  s<-getState
+  let (_,_,_,active) = s
+  let result_value = if active then
+                      case rest of
+                        [] -> snd t1
+                        _ -> calcMinus ((snd t1):(fmap snd rest))
+                     else Unit
+
   return (((fst t1) ++ tokensRest),result_value)
 
 termTimes :: ParsecT [Token] ProgramState IO ([Token],Value)
@@ -257,9 +338,15 @@ termTimes = do
                   t2 <- termExponential
                   return ((op : (fst t2)), snd t2))
   let tokensRest= concat (fmap fst rest)
-  let result_value =  case rest of
-                    [] -> snd t1
-                    _ -> calcProd ((snd t1):(fmap snd rest))
+
+  s<-getState
+  let (_,_,_,active) = s
+  let result_value = if active then
+                      case rest of
+                          [] -> snd t1
+                          _ -> calcProd ((snd t1):(fmap snd rest))
+                      else Unit
+
   return (((fst t1) ++ tokensRest),result_value)
 
 termExponential :: ParsecT [Token] ProgramState IO ([Token],Value)
@@ -270,7 +357,11 @@ termExponential = do
                   t2 <- termEnd
                   return ((op : (fst t2)), snd t2))
   let tokensRest= concat (fmap fst rest)
+
+  s<-getState
+  let (_,_,_,active) = s
   let result_value = snd t1
+
   return (((fst t1) ++ tokensRest),result_value)
 
 termEnd :: ParsecT [Token] ProgramState IO ([Token],Value)
@@ -284,10 +375,14 @@ termEnd = (try increment)
         <|>
         (do
             id <- idToken
-            let Token _ (Id varName) = id
+
             s <- getState
-            let (_,_,v) = var_search varName s 
-            return ([id],v)
+            let (_,_,_,active) = s
+            if active then (do
+                                let Token _ (Id varName) = id
+                                let (_,_,v) = var_search varName s 
+                                return ([id],v))
+            else (return ([id],Unit))
         )
         <|>
         (try(do
@@ -378,6 +473,6 @@ main = do
     result <- parser tokens
     case result of
       { Left err -> print err;
-        Right ans -> print ans
+        Right ans -> return ()  --print ans
       }
     return ()

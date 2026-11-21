@@ -54,6 +54,9 @@ ifToken = tokenPrim show update_pos (genGetToken If)
 elseToken :: ParsecT [Token] st IO Token
 elseToken = tokenPrim show update_pos (genGetToken Else)
 
+endIfToken :: ParsecT [Token] st IO Token
+endIfToken = tokenPrim show update_pos (genGetToken EndIf)
+
 elseIfToken :: ParsecT [Token] st IO Token
 elseIfToken = tokenPrim show update_pos (genGetToken ElseIf)
 
@@ -62,6 +65,9 @@ thenToken = tokenPrim show update_pos (genGetToken Then)
 
 whileToken :: ParsecT [Token] st IO Token
 whileToken = tokenPrim show update_pos (genGetToken While)
+
+endWhileToken :: ParsecT [Token] st IO Token
+endWhileToken = tokenPrim show update_pos (genGetToken EndWhile)
 
 doToken :: ParsecT [Token] st IO Token
 doToken = tokenPrim show update_pos (genGetToken Do)
