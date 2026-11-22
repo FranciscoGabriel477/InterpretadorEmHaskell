@@ -99,17 +99,43 @@ stmt = (try assignment)
 
 assignment :: ParsecT [Token] ProgramState IO [Token]
 assignment = do
-          ida <- idToken
+          (idToks, names) <- idList
           as <- assignToken
-          exp <- expression
+          (expToks, values) <- expList
 
-          s <- getState
-          let (_,_,_,active) = s
-          if active then (do
-                            let Token _ (Id s) = ida
-                            updateState (variable_insert (s,getType (snd exp),snd exp)))
-          else return ()
-          return (ida:[as] ++ (fst exp))
+          if length names /= length values
+            then fail "quantidade de variaveis diferente da quantidade de valores"
+            else return ()
+
+          active <- checkActive
+          if active
+            then mapM_ (\(n, v) -> updateState (variable_insert (n, getType v, v)))
+                       (zip names values)
+            else return ()
+
+          return (idToks ++ [as] ++ expToks)
+
+-- um id, depois zero ou mais (virgula id). Devolve os tokens e os nomes
+idList :: ParsecT [Token] ProgramState IO ([Token],[String])
+idList = do
+          first <- idToken
+          rest <- many (do
+                          co <- commaToken
+                          i <- idToken
+                          return (co, i))
+          let toks = first : concat [[co, i] | (co, i) <- rest]
+          let names = [n | Token _ (Id n) <- first : map snd rest]
+          return (toks, names)
+
+-- uma expressao, depois zero ou mais (virgula expressao). Devolve os tokens e os valores
+expList :: ParsecT [Token] ProgramState IO ([Token],[Value])
+expList = do
+            e1 <- expression
+            rest <- many (do
+                            co <- commaToken
+                            e <- expression
+                            return (co : fst e, snd e))
+            return (fst e1 ++ concatMap fst rest, snd e1 : map snd rest)
 
 loop :: ParsecT [Token] ProgramState IO [Token]
 loop = do

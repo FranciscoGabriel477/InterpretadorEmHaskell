@@ -1,11 +1,8 @@
 func merge (left, right)
 
     result = lista_vazia
-    i = 0
-    j = 0
-
-    lsize = size(left)
-    rsize= size(right)
+    i, j = 0, 0
+    lsize, rsize = size(left), size(right)
 
     while i < lsize and j < rsize do
         if left[i] <= right[j] then
