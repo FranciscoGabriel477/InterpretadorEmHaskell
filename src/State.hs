@@ -30,11 +30,11 @@ instance Ord Value where
     (<=) (VString s1) (VString s2) = s1 Prelude.<= s2
 
 data Type =  UnitType
-            | Integer 
-            | Floater 
-            | Boolean 
-            | Character
-            | Word 
+            | IntType    
+            | FloatType 
+            | BoolType 
+            | CharType
+            | StringType 
             deriving(Eq,Show)  
 
 
@@ -44,11 +44,11 @@ type ExecutionStack = [Bool]
 type ProgramState = (VarTable,FuncTable,ExecutionStack,Bool)
 
 getType:: Value -> Type
-getType (VInt _) = Integer 
-getType (VFloat _) = Floater 
-getType (VBool _) = Boolean 
-getType (VChar _) = Character 
-getType (VString _) = Word 
+getType (VInt _) = IntType   
+getType (VFloat _) = FloatType 
+getType (VBool _) = BoolType 
+getType (VChar _) = CharType 
+getType (VString _) = StringType 
 getType Unit = UnitType 
 
 -- funções para calculo de expressões
@@ -89,6 +89,37 @@ calcProd (x:xs) = case  calcProd xs of
                 VInt r2 ->  case x of
                             VFloat r1 ->VFloat (r1 * fromIntegral r2)
                             VInt r1 -> VInt (r1*r2) 
+
+calcDiv::[Value] -> Value
+calcDiv [] = VFloat 1
+calcDiv (x:xs) = case  calcDiv xs of
+                VFloat r2 -> case x of
+                            VFloat r1 ->VFloat (r1 / r2)
+                            VInt r1 -> VFloat (fromIntegral r1 / r2) 
+                VInt r2 ->  case x of
+                            VFloat r1 ->VFloat (r1 / fromIntegral r2)
+                            VInt r1 -> VFloat (fromIntegral r1 / fromIntegral r2) 
+
+calcRem::[Value] -> Value
+calcRem [x] = case x of 
+                VFloat r -> VInt (round r)
+                VInt _ -> x
+calcRem (x:xs) = case  calcRem xs of
+                VFloat r2 -> case x of
+                            VFloat r1 ->VInt (mod (round r1) (round r2))
+                            VInt r1 -> VInt ( mod r1 (round r2)) 
+                VInt r2 ->  case x of
+                            VFloat r1 ->VInt (mod (round r1) r2)
+                            VInt r1 -> VInt (mod r1 r2) 
+calcExp::[Value] -> Value
+calcExp [] = VInt 1
+calcExp (x:xs) = case  calcExp xs of
+                VFloat r2 -> case x of
+                            VFloat r1 ->VFloat (r1 ^ round r2)
+                            VInt r1 -> VInt (r1 ^ round r2) 
+                VInt r2 ->  case x of
+                            VFloat r1 ->VFloat (r1 ^ r2)
+                            VInt r1 -> VInt (r1 ^ r2) 
 
 -- funções para a tabela de símbolos
 

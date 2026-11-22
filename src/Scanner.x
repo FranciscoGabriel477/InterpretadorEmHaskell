@@ -26,6 +26,7 @@ tokens :-
   char                                   { \p s -> Token p (Type s)}
   float                                  { \p s -> Token p (Type s)}
   bool                                   { \p s -> Token p (Type s)}
+  string                                 { \p s -> Token p (Type s)}
   =                                      { \p s -> Token p Assign}
   if                                     { \p s -> Token p If}
   endif                                  { \p s -> Token p EndIf}
@@ -36,6 +37,7 @@ tokens :-
   endwhile                               { \p s -> Token p EndWhile}
   do                                     { \p s -> Token p Do}
   print                                  { \p s -> Token p Print}
+  input                                  { \p s -> Token p Input}
   return                                 { \p s -> Token p Return}
   or                                     { \p s -> Token p Or}
   and                                    { \p s -> Token p And}
@@ -93,6 +95,7 @@ data TokenClass =
   ElseIf |
   Then |
   Print |
+  Input |
   Greater |
   GreaterEq |
   Less |

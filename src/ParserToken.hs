@@ -5,13 +5,10 @@ import Text.Parsec
 import Text.Parsec.Pos
 
 -- parsers para os tokens
-genGetToken :: TokenClass -> (Token -> Maybe Token)
-genGetToken expectedTc = \t ->
-                  case t of
-                    Token _ actualTc -> 
-                      if actualTc == expectedTc 
-                        then Just t 
-                        else Nothing
+genGetToken :: TokenClass -> Token -> Maybe Token
+genGetToken expectedTc t =  let Token _ (actualTc) = t in 
+                              if actualTc == expectedTc then Just t 
+                              else Nothing
 
 idToken :: ParsecT [Token] st IO Token
 idToken = tokenPrim show update_pos get_token where
@@ -74,6 +71,9 @@ doToken = tokenPrim show update_pos (genGetToken Do)
 
 printToken :: ParsecT [Token] st IO Token
 printToken = tokenPrim show update_pos (genGetToken Print)
+
+inputToken :: ParsecT [Token] st IO Token
+inputToken = tokenPrim show update_pos (genGetToken Input)
 
 greaterToken :: ParsecT [Token] st IO Token
 greaterToken = tokenPrim show update_pos (genGetToken Greater)
