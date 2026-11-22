@@ -29,12 +29,10 @@ tokens :-
   string                                 { \p s -> Token p (Type s)}
   =                                      { \p s -> Token p Assign}
   if                                     { \p s -> Token p If}
-  endif                                  { \p s -> Token p EndIf}
   else                                   { \p s -> Token p Else}
   elif                                   { \p s -> Token p ElseIf}
   then                                   { \p s -> Token p Then}
   while                                  { \p s -> Token p While}
-  endwhile                               { \p s -> Token p EndWhile}
   do                                     { \p s -> Token p Do}
   print                                  { \p s -> Token p Print}
   input                                  { \p s -> Token p Input}
@@ -74,23 +72,23 @@ data Token =
 -- The token class type:
 data TokenClass =
   Func |
+  Indent |
+  Dedent |
   Var |
   Colon |
   SemiColon |
   Comma |
   While |
-  EndWhile |
   Do |
   LeftParentesis |
   RightParentesis |
   LeftBracket |
   RightBracket |
-  Assign | 
-  Return | 
-  And | 
-  Or | 
+  Assign |
+  Return |
+  And |
+  Or |
   If |
-  EndIf |
   Else |
   ElseIf |
   Then |

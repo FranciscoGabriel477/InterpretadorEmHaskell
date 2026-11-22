@@ -1,8 +1,11 @@
 func merge (left, right)
 
     result = lista_vazia
-    i,j = 0,0
-    lsize, rsize= size(left), size(right)
+    i = 0
+    j = 0
+
+    lsize = size(left)
+    rsize= size(right)
 
     while i < lsize and j < rsize do
         if left[i] <= right[j] then
@@ -11,22 +14,22 @@ func merge (left, right)
             add(result,right[j++])
 
     if i < size(left) then
-        extend(result,slice(left,i,lsize)) 
+        extend(result,slice(left,i,lsize))
     else
         extend(result,slice(right,j,rsize))
-    
+
     return result
 
 func mergeSort(arr)
 
     if size(arr) < 2 then
         return arr
-    
+
     mid = size(arr)/2
 
     left = mergeSort(slice(arr,0,mid))
     right= mergeSort(slice(arr,mid,size(arr)))
 
-    return merge(left,right) 
+    return merge(left,right)
 
 
