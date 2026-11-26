@@ -65,7 +65,8 @@ calcSum [] = VInt 0
 calcSum (x:xs) = case  calcSum xs of
                 VFloat r2 -> case x of
                             VFloat r1 ->VFloat (r1+r2)
-                            VInt r1 -> VFloat (fromIntegral r1 + r2) 
+                            VInt r1 -> VFloat (fromIntegral r1 + r2)
+
                 VInt r2 ->  case x of
                             VFloat r1 ->VFloat (r1+fromIntegral r2)
                             VInt r1 -> VInt (r1+r2) 
@@ -164,6 +165,9 @@ var_search s ps =let (vt,ft,exs,act) = ps in
                     case vt of
                         [] -> error "Variable not found"
                         (id1,t1,v1):xs -> if s Prelude.== id1 then (id1,t1,v1) else var_search s (xs,ft,exs,act)     
+                        
+changeActive :: Bool -> ProgramState -> ProgramState
+changeActive b (vt,ft,exs,_) = (vt,ft,exs,b)  
 
 changeState :: ProgramState -> ProgramState -> ProgramState
 changeState ns _ = ns

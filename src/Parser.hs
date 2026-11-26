@@ -8,7 +8,8 @@ import Text.Parsec.Pos
 import ParserToken
 import Control.Monad.IO.Class (MonadIO(liftIO))
 import Text.Parsec.Token (GenLanguageDef(identStart))
-import State (variable_update)
+import State (variable_update, changeActive)
+import Text.Parsec (updateState)
 
 -- não terminais
 program :: ParsecT [Token] ProgramState IO [Token]
@@ -116,20 +117,39 @@ decision =do
             ift <- ifToken
             exp <- expression
             tt <- thenToken
+            activeStart <- checkActive
+            if activeStart then 
+                                do 
+                                  case snd exp of
+                                    VBool vb -> updateState(changeActive vb)
+            else return ()
             sts <- stmts
-          
             elsePart <- (do
                             eif<- many (do
                                           eift <- elseIfToken
+                                          active <- checkActive
+                                          let ok = activeStart && not active
+                                          updateState(changeActive ok) 
                                           exp <- expression
+                                          if ok then 
+                                            do 
+                                              case snd exp of
+                                                VBool vb -> updateState(changeActive vb)
+                                          else return ()
                                           sts <-stmts
+                                          active2 <- checkActive
+                                          if active2 then return ()
+                                          else updateState(changeActive active)
                                           return(eift:(fst exp) ++ sts))
                             et <- elseToken
+                            active <- checkActive
+                            updateState(changeActive (activeStart && not active)) 
                             sts <- stmts
                             return (concat eif ++ et:sts))
                         <|> return []
             
             ei <- endIfToken
+            updateState(changeActive activeStart)
             return (ift: (fst exp) ++ tt:sts ++ elsePart  ++ [ei])
 
 returnStmt :: ParsecT [Token] ProgramState IO ([Token],Value)
