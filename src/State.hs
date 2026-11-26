@@ -10,7 +10,6 @@ data Value = Unit
             deriving(Show)
 
 instance Eq Value where
-    (==):: Value->Value->Bool
     (==) (VInt i1) (VInt i2) = i1 Prelude.== i2
     (==) (VFloat f1) (VFloat f2) = f1 Prelude.== f2
     (==) (VInt i1) (VFloat f2) = fromIntegral i1 Prelude.== f2
@@ -21,7 +20,6 @@ instance Eq Value where
     (==) Unit Unit = True
 
 instance Ord Value where
-    (<=):: Value->Value->Bool
     (<=) (VInt i1) (VInt i2) = i1 Prelude.<= i2
     (<=) (VFloat f1) (VFloat f2) = f1 Prelude.<= f2
     (<=) (VInt i1) (VFloat f2) = fromIntegral i1 Prelude.<= f2

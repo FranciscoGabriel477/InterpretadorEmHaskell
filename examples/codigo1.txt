@@ -1,0 +1,6 @@
+func main()
+    x = 2.5
+    y = 1.2
+    c = 3
+
+    print(x ^ 2 - y + c)

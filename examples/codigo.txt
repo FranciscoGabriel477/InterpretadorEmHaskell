@@ -1,5 +1,17 @@
 func main()
-    j= (3<5) and false
-    i= 2
-    if 3 >= 2 then
-        k=5
+    x = 6
+
+    if x > 20 then
+        print(1)
+    elif x > 10 then
+        print(2)
+    elif x > 5 then
+        print(3)
+    endif
+
+    if x > 7 then 
+        print(4)
+    else 
+        print(5)
+    endif
+

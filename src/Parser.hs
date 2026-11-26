@@ -111,26 +111,67 @@ loop = do
           ew <- endWhileToken
           return (wt: (fst exp) ++ dt:sts ++ [ew])
 
+-- Liga/desliga a execução dos comandos, não altera as outras partes do ProgramState.
+setActive :: Bool -> ParsecT [Token] ProgramState IO ()
+setActive ativo = do
+    estado <- getState
+    let (vars, funcs, pilha, _) = estado
+    let novoEstado = (vars, funcs, pilha, ativo)
+    putState novoEstado
+
+-- If precisa ser booleana, mas é avaliada somente quando o contexto que a contém está ativo
+conditionIsTrue :: Bool -> Value -> ParsecT [Token] ProgramState IO Bool
+conditionIsTrue False _ = return False
+conditionIsTrue True (VBool b) = return b
+conditionIsTrue True _ = fail "A condicao do if deve ser booleana"
+
+-- Percorre os blocos elif de forma recursiva.
+elseIfParts :: Bool -> Bool -> ParsecT [Token] ProgramState IO (Bool, [Token])
+elseIfParts parentActive alreadyTaken = do
+    encontrado <- optionMaybe elseIfToken
+    case encontrado of
+      Nothing -> return (alreadyTaken, [])
+      Just elifTok -> do
+
+        let podeAvaliar = parentActive && not alreadyTaken
+        setActive podeAvaliar
+        cond <- expression
+        thenTok <- thenToken
+        executaRamo <- conditionIsTrue podeAvaliar (snd cond)
+
+        setActive executaRamo
+        corpo <- stmts
+        setActive parentActive
+
+        (foiExecutado, proximos) <- elseIfParts parentActive (alreadyTaken || executaRamo)
+        return (foiExecutado, [elifTok] ++ fst cond ++ [thenTok] ++ corpo ++ proximos)
+
 decision :: ParsecT [Token] ProgramState IO [Token]
-decision =do
-            ift <- ifToken
-            exp <- expression
-            tt <- thenToken
-            sts <- stmts
-          
-            elsePart <- (do
-                            eif<- many (do
-                                          eift <- elseIfToken
-                                          exp <- expression
-                                          sts <-stmts
-                                          return(eift:(fst exp) ++ sts))
-                            et <- elseToken
-                            sts <- stmts
-                            return (concat eif ++ et:sts))
-                        <|> return []
-            
-            ei <- endIfToken
-            return (ift: (fst exp) ++ tt:sts ++ elsePart  ++ [ei])
+decision = do
+    ifTok <- ifToken
+    parentActive <- checkActive
+    cond <- expression
+    thenTok <- thenToken
+    executaThen <- conditionIsTrue parentActive (snd cond)
+
+    setActive executaThen
+    corpoThen <- stmts
+    setActive parentActive
+
+    (algumRamoExecutado, partesElif) <- elseIfParts parentActive executaThen
+
+    parteElse <- option [] $ do
+        elseTok <- elseToken
+        setActive (parentActive && not algumRamoExecutado)
+        corpoElse <- stmts
+        setActive parentActive
+        return (elseTok : corpoElse)
+
+    endTok <- endIfToken
+    setActive parentActive
+
+    return ([ifTok] ++ fst cond ++ [thenTok] ++ corpoThen
+             ++ partesElif ++ parteElse ++ [endTok])
 
 returnStmt :: ParsecT [Token] ProgramState IO ([Token],Value)
 returnStmt = do 
