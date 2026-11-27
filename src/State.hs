@@ -1,4 +1,5 @@
 module State where
+import Scanner (Token)
 
 data Value = Unit
             | VInt Int
@@ -38,10 +39,10 @@ data Type =  UnitType
             deriving(Eq,Show)  
 
 
-type VarTable = [(String,Type,Value)]
-type FuncTable = [(String,[String])]
-type ExecutionStack = [Bool]
-type ProgramState = (VarTable,FuncTable,ExecutionStack,Bool)
+type VarTable = [(String,Type,Value,Int,String)]
+type FuncTable = [(String,[String],[Token])]
+type ExecutionStack = [(String)]
+type ProgramState = (VarTable,FuncTable,ExecutionStack,Bool,Int)
 
 getType:: Value -> Type
 getType (VInt _) = IntType   
@@ -111,6 +112,7 @@ calcRem (x:xs) = case  calcRem xs of
                 VInt r2 ->  case x of
                             VFloat r1 ->VInt (mod (round r1) r2)
                             VInt r1 -> VInt (mod r1 r2) 
+
 calcExp::[Value] -> Value
 calcExp [] = VInt 1
 calcExp (x:xs) = case  calcExp xs of
@@ -121,49 +123,70 @@ calcExp (x:xs) = case  calcExp xs of
                             VFloat r1 ->VFloat (r1 ^ r2)
                             VInt r1 -> VInt (r1 ^ r2) 
 
+-- funções para a tabela de funções
+
+functable_insert :: (String,[String],[Token]) -> FuncTable-> FuncTable
+functable_insert func []  = [func]
+functable_insert (id1,params1,pc1) ((id2,params2,pc2):t) = 
+                               if id1 Prelude.== id2 then error "Múltiplas declarações para mesma função"
+                               else (id2,params2,pc2) : functable_insert (id1,params1,pc1) t
 -- funções para a tabela de símbolos
-
-symtable_insert :: (String,Type,Value) -> VarTable-> VarTable
+symtable_insert :: (String,Type,Value,Int,String) -> VarTable-> VarTable
 symtable_insert symbol []  = [symbol]
-symtable_insert (id1, t1, v1) ((id2, t2 , v2):t) = 
-                               if id1 Prelude.== id2 then (id1,t1, v1) : t
-                               else (id2,t2, v2) : symtable_insert (id1, t1, v1) t
+symtable_insert (id1,t1,v1,iden1,ar1) ((id2,t2,v2,iden2,ar2):t) = 
+                               if id1 Prelude.== id2 && ar1 Prelude.== ar2 then (id1,t1,v1,iden2,ar2) : t
+                               else (id2,t2,v2,iden2,ar2) : symtable_insert (id1,t1,v1,iden1,ar1) t
 
-symtable_update :: (String,Type,Value) -> VarTable-> VarTable
+symtable_update :: (String,Type,Value,Int,String) -> VarTable-> VarTable
 symtable_update _ [] = error "variable not found"
-symtable_update (id1, t1, v1) ((id2, t2 , v2):t) = 
-                               if id1 Prelude.== id2 then (id1,t1, v1) : t
-                               else (id2,t2, v2) : symtable_update (id1, t1, v1) t
+symtable_update (id1,t1,v1,iden1,ar1) ((id2,t2,v2,iden2,ar2):t) = 
+                               if id1 Prelude.== id2 && ar1 Prelude.== ar2 then (id1,t1, v1, iden2, ar2) : t
+                               else (id2,t2,v2,iden2,ar2) : symtable_update (id1,t1,v1,iden1,ar1) t
 
-symtable_remove :: (String,Type,Value) -> VarTable-> VarTable
+symtable_remove :: (String,Type,Value,Int,String) -> VarTable-> VarTable
 symtable_remove _ [] = error "variable not found"
-symtable_remove (id1,t1,v1) ((id2, t2 , v2):t) = 
+symtable_remove (id1,t1,v1,iden1,ar1) ((id2,t2,v2,iden2,ar2):t) = 
                                if id1 Prelude.== id2 then t
-                               else (id2,t2, v2) : symtable_remove (id1, t1, v1) t   
+                               else (id2,t2,v2,iden2,ar2) : symtable_remove (id1,t1,v1,iden1,ar1) t   
 
-variable_insert :: (String,Type,Value) -> ProgramState -> ProgramState  
+variable_insert :: (String,Type,Value,Int,String) -> ProgramState -> ProgramState  
 variable_insert symbol ps = 
-    let (vt,ft,exs,act) = ps
+    let (vt,ft,exs,act,iden) = ps
         nvt = symtable_insert symbol vt
-    in (nvt,ft,exs,act)
+    in (nvt,ft,exs,act,iden)
 
-variable_update :: (String,Type,Value) -> ProgramState -> ProgramState  
+variable_update :: (String,Type,Value,Int,String) -> ProgramState -> ProgramState  
 variable_update symbol ps = 
-    let (vt,ft,exs,act) = ps
+    let (vt,ft,exs,act,iden) = ps
         nvt = symtable_update symbol vt
-    in (nvt,ft,exs,act)                       
+    in (nvt,ft,exs,act,iden)                       
 
-variable_remove :: (String,Type,Value) -> ProgramState -> ProgramState  
+variable_remove :: (String,Type,Value,Int,String) -> ProgramState -> ProgramState  
 variable_remove symbol ps = 
-    let (vt,ft,exs,act) = ps
+    let (vt,ft,exs,act,iden) = ps
         nvt = symtable_remove symbol vt
-    in (nvt,ft,exs,act)   
+    in (nvt,ft,exs,act,iden)   
 
-var_search :: String -> ProgramState -> (String,Type,Value)
-var_search s ps =let (vt,ft,exs,act) = ps in
+var_search :: String -> String -> ProgramState -> (String,Type,Value,Int,String)
+var_search s ar ps =let (vt,ft,exs,act,iden) = ps in
                     case vt of
                         [] -> error "Variable not found"
-                        (id1,t1,v1):xs -> if s Prelude.== id1 then (id1,t1,v1) else var_search s (xs,ft,exs,act)     
+                        (id1,t1,v1,iden1,ar1):xs -> if s Prelude.== id1 && ar Prelude.== ar1 then (id1,t1,v1,iden1,ar1) else var_search s ar (xs,ft,exs,act,iden)    
+
+function_insert :: (String,[String],[Token]) -> ProgramState -> ProgramState  
+function_insert func ps = 
+    let (vt,ft,exs,act,iden) = ps
+        nft = functable_insert func ft
+    in (vt,nft,exs,act,iden)
+
+changeActive :: Bool -> ProgramState -> ProgramState
+changeActive b (vt,ft,exs,_,iden) = (vt,ft,exs,b,iden)  
 
 changeState :: ProgramState -> ProgramState -> ProgramState
 changeState ns _ = ns
+
+incrementIdent::  ProgramState -> ProgramState
+incrementIdent (vt,ft,exs,act,iden)  = (vt,ft,exs,act,iden + 1)
+
+decrementIdent::  ProgramState -> ProgramState
+decrementIdent (vt,ft,exs,act,iden)  = (vt,ft,exs,act,iden - 1)

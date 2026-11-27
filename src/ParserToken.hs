@@ -123,6 +123,9 @@ incrementToken = tokenPrim show update_pos (genGetToken Increment)
 decrementToken :: ParsecT [Token] st IO Token
 decrementToken = tokenPrim show update_pos (genGetToken Decrement)
 
+statusToken :: ParsecT [Token] st IO Token
+statusToken = tokenPrim show update_pos (genGetToken Status)
+
 intToken :: ParsecT [Token] st IO Token
 intToken = tokenPrim show update_pos get_token
   where

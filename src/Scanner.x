@@ -14,6 +14,7 @@ tokens :-
   $white+                                ;
   "##".*                                 ;
   func                                   { \p s -> Token p Func}
+  status                                   { \p s -> Token p Status}
   var                                    { \p s -> Token p Var}
   :                                      { \p s -> Token p Colon}
   ","                                    { \p s -> Token p Comma}
@@ -74,6 +75,7 @@ data TokenClass =
   Func |
   Indent |
   Dedent |
+  Status |
   Var |
   Colon |
   SemiColon |
