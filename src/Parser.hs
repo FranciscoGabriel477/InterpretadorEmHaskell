@@ -8,6 +8,7 @@ import ParserToken
 import Layout
 import System.Environment (getArgs)
 import Control.Monad.IO.Class (MonadIO(liftIO))
+import Text.Parsec (updateState)
 
 -- não terminais
 program :: ParsecT [Token] ProgramState IO [Token]
@@ -27,14 +28,13 @@ funcDecl :: ParsecT [Token] ProgramState IO [Token]
 funcDecl = do
               ft <- funcToken
               id <- idToken
+              let Token _ (Id funcName) = id
+              if funcName == "main" then updateState (changeActive True) else return ()
               pa <- funcParams
 
-              pc <- getInput
-              let Token _ (Id funcName) = id
-              updateState(function_insert (funcName,snd pa,pc))
-              
-              if funcName == "main" then updateState (changeActive True) else return ()
               sts <- block
+              updateState(function_insert (funcName,snd pa,tail sts))
+              
               return (ft:id:(fst pa) ++ sts)
 
 funcParams :: ParsecT [Token] ProgramState IO ([Token],[String])
@@ -59,8 +59,12 @@ block = do
                   updateState(changeState ((filter (\(_,_,_,i,s) -> not (i == iden && s == exesIdTop)) vart),funct,exes,act,i))
           else return ()
           updateState(decrementIdent)
-          d <- dedentToken
-          return (i : sts ++ [d])
+          hasReturn <- hasExecutionStackTopReturnValue
+          if not hasReturn then
+                                do
+                                  d <- dedentToken
+                                  return (i : sts ++ [d])
+          else return (i : sts)
 
 stmts :: ParsecT [Token] ProgramState IO [Token]
 stmts =  do
@@ -212,6 +216,13 @@ returnStmt :: ParsecT [Token] ProgramState IO ([Token],Value)
 returnStmt = do
                rt <- returnToken
                exp <- expression
+               active <- checkActive
+               if active then 
+                              do
+                                updateState(executionStack_atributte_return_value (snd exp))
+                                returnPoint <- getExecutionStackTopTokens
+                                setInput ((Token (AlexPn 0 0 0) EndFuncExe):returnPoint)
+                else return ()
                return(rt:(fst exp),snd exp)
 
 printp :: ParsecT [Token] ProgramState IO [Token]
@@ -313,80 +324,75 @@ termAnd = do
 
   return (((fst t1) ++ tokensRest),result_value)
 
-termLess :: ParsecT [Token] ProgramState IO ([Token],Value)
-termLess = (try (do
+termLess :: ParsecT [Token] ProgramState IO ([Token], Value)
+termLess = do
   t1 <- termLessEq
-  op <- lessToken
-  t2 <- termLessEq
+  mOp <- optionMaybe (try (do
+            op <- lessToken
+            t2 <- termLessEq
+            return (op, t2)))
+  case mOp of
+    Nothing -> return t1
+    Just (op, t2) -> do
+      active <- checkActive
+      let result_value = if active then VBool (snd t1 < snd t2) else Unit
+      return (fst t1 ++ [op] ++ fst t2, result_value)
 
-  active <- checkActive
-  let result_value = if active then VBool (snd t1 < snd t2) else Unit
-
-  return (fst t1 ++ fst t2,result_value)))
-  <|>
-  (do
-    t1<-termLessEq
-    return t1)
-
-termLessEq :: ParsecT [Token] ProgramState IO ([Token],Value)
-termLessEq = (try (do
+termLessEq :: ParsecT [Token] ProgramState IO ([Token], Value)
+termLessEq = do
   t1 <- termGreater
-  op <- lessEqToken
-  t2 <- termGreater
+  mOp <- optionMaybe (try (do
+            op <- lessEqToken
+            t2 <- termGreater
+            return (op, t2)))
+  case mOp of
+    Nothing -> return t1
+    Just (op, t2) -> do
+      active <- checkActive
+      let result_value = if active then VBool (snd t1 <= snd t2) else Unit
+      return (fst t1 ++ [op] ++ fst t2, result_value)
 
-  active <- checkActive
-  let result_value = if active then VBool (snd t1 <= snd t2) else Unit
-
-  return (fst t1 ++ fst t2,result_value)))
-  <|>
-  (do
-    t1<-termGreater
-    return t1)
-
-termGreater :: ParsecT [Token] ProgramState IO ([Token],Value)
-termGreater =  (try (do
+termGreater :: ParsecT [Token] ProgramState IO ([Token], Value)
+termGreater = do
   t1 <- termGreaterEq
-  op <- greaterToken
-  t2 <- termGreaterEq
+  mOp <- optionMaybe (try (do
+            op <- greaterToken
+            t2 <- termGreaterEq
+            return (op, t2)))
+  case mOp of
+    Nothing -> return t1
+    Just (op, t2) -> do
+      active <- checkActive
+      let result_value = if active then VBool (snd t1 > snd t2) else Unit
+      return (fst t1 ++ [op] ++ fst t2, result_value)
 
-  active <- checkActive
-  let result_value = if active then VBool (snd t1 > snd t2) else Unit
-
-  return (fst t1 ++ fst t2,result_value)))
-  <|>
-  (do
-    t1<-termGreaterEq
-    return t1)
-
-termGreaterEq :: ParsecT [Token] ProgramState IO ([Token],Value)
-termGreaterEq =  (try (do
+termGreaterEq :: ParsecT [Token] ProgramState IO ([Token], Value)
+termGreaterEq = do
   t1 <- termEqual
-  op <- greaterEqToken
-  t2 <- termEqual
+  mOp <- optionMaybe (try (do
+            op <- greaterEqToken
+            t2 <- termEqual
+            return (op, t2)))
+  case mOp of
+    Nothing -> return t1
+    Just (op, t2) -> do
+      active <- checkActive
+      let result_value = if active then VBool (snd t1 >= snd t2) else Unit
+      return (fst t1 ++ [op] ++ fst t2, result_value)
 
-  active <- checkActive
-  let result_value = if active then VBool (snd t1 >= snd t2) else Unit
-
-  return (fst t1 ++ fst t2,result_value)))
-  <|>
-  (do
-    t1<-termEqual
-    return t1)
-
-termEqual :: ParsecT [Token] ProgramState IO ([Token],Value)
-termEqual =  (try (do
+termEqual :: ParsecT [Token] ProgramState IO ([Token], Value)
+termEqual = do
   t1 <- termPlus
-  op <- equalToken
-  t2 <- termPlus
-
-  active <- checkActive
-  let result_value = if active then VBool (snd t1 == snd t2) else Unit
-
-  return (fst t1 ++ fst t2,result_value)))
-  <|>
-  (do
-    t1<-termPlus
-    return t1)
+  mOp <- optionMaybe (try (do
+            op <- equalToken
+            t2 <- termPlus
+            return (op, t2)))
+  case mOp of
+    Nothing -> return t1
+    Just (op, t2) -> do
+      active <- checkActive
+      let result_value = if active then VBool (snd t1 == snd t2) else Unit
+      return (fst t1 ++ [op] ++ fst t2, result_value)
 
 termPlus :: ParsecT [Token] ProgramState IO ([Token],Value)
 termPlus = do
@@ -563,15 +569,37 @@ literalExp =
 functionCall :: ParsecT [Token] ProgramState IO ([Token],Value)
 functionCall = do
                   id <- idToken
+                  let Token _ (Id funcName) = id
                   rest <- paramsToCall
-                  return((id:rest),Unit)
+                  active <- checkActive
+                  if active then
+                                do
+                                  s <- getState
+                                  let (id1,pr,ct) = func_search funcName s
+                                  if length (snd rest) == length pr then
+                                                                      do
+                                                                        pc <- getInput
+                                                                        updateState(executionStack_insert (funcName,pc))
+                                                                        execTopId <- getExecutionStackTop
+                                                                        mapM_ (\(n, v) -> updateState (variable_insert (n, getType v, v, 0, execTopId))) (zip pr (snd rest))
+                                                                        setInput ct
+                                                                        funcStmts <- stmts
+                                                                        endFunc <- endFuncExeToken
+                                                                        value <- getExecutionStackTopValue
+                                                                        s <- getState
+                                                                        newState <- executionStack_pop s
+                                                                        updateState(changeState newState)
+                                                                        return(id:(fst rest),value)
+                                  else error "A quantidade de parâmetros não está de acordo com a assinatura da função"
 
-paramsToCall :: ParsecT [Token] ProgramState IO [Token]
+                  else return(id:(fst rest),Unit)
+
+paramsToCall :: ParsecT [Token] ProgramState IO ([Token],[Value])
 paramsToCall = do
                   lp <- leftParentesisToken
                   exps <- expList <|> return ([],[])
                   rp <- rightParentesisToken
-                  return ( lp:(fst exps) ++ [rp])
+                  return (lp:(fst exps) ++ [rp], snd exps)
 
 containerAccess ::ParsecT [Token] ProgramState IO ([Token],Value)
 containerAccess = do
@@ -611,13 +639,39 @@ getIdent = do
 getExecutionStackTop :: ParsecT [Token] ProgramState IO (String)
 getExecutionStackTop = do
                 s <- getState
-                let (_,_,exs,_,_) = s
-                let topR = head exs
-                let (id) =topR
-                return id
+                let (_,_,(xs,_),_,_) = s
+                let (topR,_,_,_) = head xs
+                return topR
+
+getExecutionStackTopValue :: ParsecT [Token] ProgramState IO (Value)
+getExecutionStackTopValue = do
+                s <- getState
+                let (_,_,(xs,_),_,_) = s
+                let (_,_,topV,_) = head xs
+                return topV
+
+getExecutionStackTopTokens :: ParsecT [Token] ProgramState IO ([Token])
+getExecutionStackTopTokens = do
+                s <- getState
+                let (_,_,(xs,_),_,_) = s
+                let (_,topTk,_,_) = head xs
+                return topTk
+
+hasExecutionStackTopReturnValue :: ParsecT [Token] ProgramState IO (Bool)
+hasExecutionStackTopReturnValue= do
+                s <- getState
+                let (_,_,(xs,_),_,_) = s
+                let (_,_,_,topHr) = head xs
+                return topHr
+
+
+executionStack_pop:: ProgramState -> ParsecT [Token] ProgramState IO (ProgramState)
+executionStack_pop (vt,ft,((id1,_,_,_):exs,n),act,iden) = do
+                                                              updateState(changeState ((filter (\(_,_,_,i,s) -> not (s == id1)) vt),ft,(exs,n),act,iden))
+                                                              return (vt,ft,(exs,n),act,iden)
 
 parser :: [Token] -> IO (Either ParseError [Token])
-parser = runParserT program ([],[],[("main")],False,0) "Parsing error!"
+parser = runParserT program ([],[],([("main",[],Unit,False)],0),False,0) "Parsing error!"
 
 main :: IO ()
 main = do

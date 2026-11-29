@@ -41,7 +41,7 @@ data Type =  UnitType
 
 type VarTable = [(String,Type,Value,Int,String)]
 type FuncTable = [(String,[String],[Token])]
-type ExecutionStack = [(String)]
+type ExecutionStack = ([(String,[Token],Value,Bool)],Int)
 type ProgramState = (VarTable,FuncTable,ExecutionStack,Bool,Int)
 
 getType:: Value -> Type
@@ -51,6 +51,7 @@ getType (VBool _) = BoolType
 getType (VChar _) = CharType 
 getType (VString _) = StringType 
 getType Unit = UnitType 
+
 
 -- funções para calculo de expressões
 calcOr::[Value] -> Value
@@ -130,6 +131,13 @@ functable_insert func []  = [func]
 functable_insert (id1,params1,pc1) ((id2,params2,pc2):t) = 
                                if id1 Prelude.== id2 then error "Múltiplas declarações para mesma função"
                                else (id2,params2,pc2) : functable_insert (id1,params1,pc1) t
+
+func_search :: String -> ProgramState -> (String,[String],[Token])
+func_search s ps =let (vt,ft,exs,act,iden) = ps in
+                    case ft of
+                        [] -> error "Função inexistente"
+                        (id1,pr,ct):xs -> if s Prelude.== id1 then (id1,pr,ct) else func_search s (vt,xs,exs,act,iden)   
+
 -- funções para a tabela de símbolos
 symtable_insert :: (String,Type,Value,Int,String) -> VarTable-> VarTable
 symtable_insert symbol []  = [symbol]
@@ -170,7 +178,7 @@ variable_remove symbol ps =
 var_search :: String -> String -> ProgramState -> (String,Type,Value,Int,String)
 var_search s ar ps =let (vt,ft,exs,act,iden) = ps in
                     case vt of
-                        [] -> error "Variable not found"
+                        [] -> error ("Variável " ++ s ++" não encontrada")
                         (id1,t1,v1,iden1,ar1):xs -> if s Prelude.== id1 && ar Prelude.== ar1 then (id1,t1,v1,iden1,ar1) else var_search s ar (xs,ft,exs,act,iden)    
 
 function_insert :: (String,[String],[Token]) -> ProgramState -> ProgramState  
@@ -190,3 +198,12 @@ incrementIdent (vt,ft,exs,act,iden)  = (vt,ft,exs,act,iden + 1)
 
 decrementIdent::  ProgramState -> ProgramState
 decrementIdent (vt,ft,exs,act,iden)  = (vt,ft,exs,act,iden - 1)
+
+--funções para pilha de execução
+
+executionStack_insert:: (String,[Token]) -> ProgramState -> ProgramState
+executionStack_insert (id,tks) (vt,ft,(exs,n),act,iden) = (vt,ft,((id ++ show (n+1),tks,Unit,False):exs,n+1),act,iden)
+
+executionStack_atributte_return_value:: Value -> ProgramState -> ProgramState
+executionStack_atributte_return_value v (vt,ft,((id1,tks,_,_):exs,n),act,iden) = (vt,ft,((id1,tks,v,True):exs,n),act,iden)
+

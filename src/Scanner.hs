@@ -16776,6 +16776,7 @@ data TokenClass =
   Func |
   Indent |
   Dedent |
+  EndFuncExe |
   Status |
   Var |
   Colon |
