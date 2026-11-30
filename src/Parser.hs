@@ -662,9 +662,19 @@ functionCall = do
                                                                         updateState(executionStack_insert (funcName,pc))
                                                                         execTopId <- getExecutionStackTop
                                                                         mapM_ (\(n, v) -> updateState (variable_insert (n, getType v, v, 0, execTopId))) (zip pr (snd rest))
+                                                                        -- trecho modificado para funções sem retorno: caso n tenha executado consome dedentToken e restaura a entrada do parser
                                                                         setInput ct
                                                                         funcStmts <- stmts
-                                                                        endFunc <- endFuncExeToken
+
+                                                                        hasReturn <- hasExecutionStackTopReturnValue
+
+                                                                        if hasReturn then do
+                                                                            endFuncExeToken
+                                                                            return ()
+                                                                        else do
+                                                                            dedentToken
+                                                                            setInput pc
+
                                                                         value <- getExecutionStackTopValue
                                                                         s <- getState
                                                                         newState <- executionStack_pop s
@@ -766,10 +776,11 @@ hasExecutionStackTopReturnValue= do
                 return topHr
 
 
-executionStack_pop:: ProgramState -> ParsecT [Token] ProgramState IO (ProgramState)
+executionStack_pop :: ProgramState -> ParsecT [Token] ProgramState IO ProgramState
 executionStack_pop (vt,ft,((id1,_,_,_):exs,n),act,iden) = do
-                                                              updateState(changeState ((filter (\(_,_,_,i,s) -> not (s == id1)) vt),ft,(exs,n),act,iden))
-                                                              return (vt,ft,(exs,n),act,iden)
+    let nvt = filter (\(_,_,_,_,s) -> s /= id1) vt -- correção remoção das variáveis locais, antes retornava a mesma tabela sem salvar as modificações 
+    updateState (changeState (nvt,ft,(exs,n),act,iden))
+    return (nvt,ft,(exs,n),act,iden)
 
 parser :: [Token] -> IO (Either ParseError [Token])
 parser = runParserT program ([],[],([("main",[],Unit,False)],0),False,0) "Parsing error!"
