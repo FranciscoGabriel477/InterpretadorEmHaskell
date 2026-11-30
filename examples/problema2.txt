@@ -1,0 +1,25 @@
+func main()
+    n = 0
+    cont1, cont2, cont3, cont4 = 0, 0, 0, 0
+
+    input(n, int)
+
+    while n >= 0 do
+        if n >= 0 and n <= 25 then
+            cont1 = cont1 + 1
+
+        if n >= 26 and n <= 50 then
+            cont2 = cont2 + 1
+
+        if n >= 51 and n <= 75 then
+            cont3 = cont3 + 1
+
+        if n >= 76 and n <= 100 then
+            cont4 = cont4 + 1
+
+        input(n, int)
+
+    print cont1
+    print cont2
+    print cont3
+    print cont4

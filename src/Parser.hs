@@ -73,9 +73,11 @@ stmts =  do
             return (st++rest)
 
 stmt :: ParsecT [Token] ProgramState IO [Token]
-stmt = (try assignment)
+stmt = listAssignment
+        <|> (try assignment)
         <|> loop
         <|> decision
+        <|> add
         <|> (do
               rt<-returnStmt
               return(fst rt))
@@ -120,6 +122,34 @@ assignment = do
             else return ()
 
           return (idToks ++ [as] ++ expToks)
+
+listAssignment :: ParsecT [Token] ProgramState IO [Token]
+listAssignment = do
+    id <- try (do
+        i <- idToken
+        lookAhead leftBracketToken
+        return i)
+    acc <- many1 access
+    as <- assignToken
+    exp <- expression
+    active <- checkActive
+
+    if active then do
+        s <- getState
+        execTopId <- getExecutionStackTop
+
+        let Token _ (Id varName) = id
+        let (_,_,v,iden,_) = var_search varName execTopId s
+        let indices = map snd acc
+
+        case listUpdate v indices (snd exp) of
+            Right newValue ->
+                updateState (variable_update
+                    (varName, ListType, newValue, iden, execTopId))
+
+            Left msg -> fail msg
+    else return ()
+    return (id : concatMap fst acc ++ [as] ++ fst exp)
 
 -- um id, depois zero ou mais (virgula id). Devolve os tokens e os nomes
 idList :: ParsecT [Token] ProgramState IO ([Token],[String])
@@ -237,7 +267,8 @@ printp = do
                                   VFloat a -> liftIO (Prelude.print a)
                                   VChar a -> liftIO (Prelude.print a)
                                   VBool a -> liftIO (Prelude.print a)
-                                  VString a -> liftIO (Prelude.print a))
+                                  VString a -> liftIO (Prelude.print a)
+                                  VList a -> liftIO (Prelude.print a))
             else return ()
             return (pt:(fst exp))
 
@@ -266,6 +297,42 @@ input = do
                 "bool" -> updateState (variable_update (varName,BoolType,VBool (read v),iden,execTopId))
           else return ()
           return (inp:lp:id:c:ty:[rp])
+-- add(lista, elemento)
+add :: ParsecT [Token] ProgramState IO [Token]
+add = do
+    (ad, lp) <- try (do
+        t <- idToken
+        let Token _ (Id name) = t
+        if name == "add" then do
+            p <- leftParentesisToken
+            return (t, p)
+        else fail "Esperado add")
+
+    id <- idToken
+    c <- commaToken
+    exp <- expression
+    rp <- rightParentesisToken
+
+    active <- checkActive
+
+    if active then do
+        s <- getState
+        execTopId <- getExecutionStackTop
+
+        let Token _ (Id varName) = id
+        let (_,_,v,iden,_) = var_search varName execTopId s
+
+        case v of
+            VList values ->
+                updateState (variable_update
+                    (varName, ListType, VList (values ++ [snd exp]),
+                     iden, execTopId))
+
+            _ -> fail "A variavel deve ser uma lista"
+
+    else return ()
+
+    return (ad : lp : id : c : fst exp ++ [rp])
 
 increment :: ParsecT [Token] ProgramState IO ([Token],Value)
 increment = (do
@@ -509,7 +576,7 @@ termEnd = (try increment)
         <|>
         (try functionCall)
         <|>
-        (try containerAccess)
+        containerAccess
         <|>
         (do
             id <- idToken
@@ -530,6 +597,8 @@ termEnd = (try increment)
             rp <- rightParentesisToken
             return ((lp : (fst exp1) ++ [rp]),snd exp1))
         )
+        <|>
+        listExp
         <|>
         literalExp
         <|>
@@ -566,6 +635,17 @@ literalExp =
                 let Token _ (String s) = st
                 return([st], (VString s)))
 
+listExp :: ParsecT [Token] ProgramState IO ([Token],Value)
+listExp = do
+    lb <- leftBracketToken
+    (toks, values) <- expList <|> return ([],[])
+    rb <- rightBracketToken
+
+    active <- checkActive
+
+    return (lb : toks ++ [rb],
+            if active then VList values else Unit)
+
 functionCall :: ParsecT [Token] ProgramState IO ([Token],Value)
 functionCall = do
                   id <- idToken
@@ -601,19 +681,40 @@ paramsToCall = do
                   rp <- rightParentesisToken
                   return (lp:(fst exps) ++ [rp], snd exps)
 
-containerAccess ::ParsecT [Token] ProgramState IO ([Token],Value)
+containerAccess :: ParsecT [Token] ProgramState IO ([Token],Value)
 containerAccess = do
-                    id <- idToken
-                    acc <- access
-                    return ((id:(fst acc)),Unit)
+    id <- try (do
+        i <- idToken
+        lookAhead leftBracketToken
+        return i)
 
-access ::ParsecT [Token] ProgramState IO ([Token],Value)
+    acc <- many1 access
+
+    let tokens = id : concatMap fst acc
+    let indices = map snd acc
+
+    active <- checkActive
+
+    if active then do
+        s <- getState
+        execTopId <- getExecutionStackTop
+
+        let Token _ (Id varName) = id
+        let (_,_,v,_,_) = var_search varName execTopId s
+
+        case listAccess v indices of
+            Right value -> return (tokens, value)
+            Left msg -> fail msg
+
+    else return (tokens, Unit)
+
+access :: ParsecT [Token] ProgramState IO ([Token],Value)
 access = do
-          lb <- leftBracketToken
-          exp <- expression
-          rb <- rightBracketToken
-          rest <- many access
-          return((lb:(fst exp) ++ rb:(concat (fmap fst rest))),Unit)
+    lb <- leftBracketToken
+    exp <- expression
+    rb <- rightBracketToken
+
+    return (lb : fst exp ++ [rb], snd exp)
 
 
 status::ParsecT [Token] ProgramState IO ([Token])

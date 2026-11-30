@@ -59,7 +59,7 @@ tokens :-
   $digit+ "." $digit+                    { \p s -> Token p (Float (read s))}
   $alpha [$alpha $digit \_ \']*          { \p s -> Token p (Id s)}
   \' $alpha \'                           { \p s -> Token p (Char (s !! 1))}
-  \" ($alpha [$alpha $digit ! \_ \']*) \"  { \p s -> Token p (String (init(tail s)))}
+  \" [$alpha $digit \x20 \! \? \. \, \: \; \_ \' \-]* \" { \p s -> Token p (String (init(tail s))) }
 
 {
 

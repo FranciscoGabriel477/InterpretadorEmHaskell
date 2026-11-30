@@ -1,0 +1,91 @@
+func main()
+    linha_a, coluna_a, linha_b, coluna_b = 0, 0, 0, 0
+    valor = 0
+
+    A = []
+    B = []
+
+    print "Digite as dimensoes da Matriz A LINHAS E COLUNAS:"
+    input(linha_a, int)
+    input(coluna_a, int)
+
+    print "Digite as dimensoes da Matriz B LINHAS E COLUNAS:"
+    input(linha_b, int)
+    input(coluna_b, int)
+
+    print "Digite os elementos da matriz A:"
+    i = 0
+    while i < linha_a do
+        linha = []
+        j = 0
+
+        while j < coluna_a do
+            input(valor, float)
+            add(linha, valor)
+            j = j + 1
+
+        add(A, linha)
+        i = i + 1
+
+    print "Digite os elementos da matriz B:"
+    
+    i = 0
+    while i < linha_b do
+        linha = []
+        j = 0
+
+        while j < coluna_b do
+            input(valor, float)
+            add(linha, valor)
+            j = j + 1
+
+        add(B, linha)
+        i = i + 1
+    
+    if linha_a == linha_b and coluna_a == coluna_b then
+        MatrizSoma = []
+        i = 0
+
+        while i < linha_a do
+            linha = []
+            j = 0
+
+            while j < coluna_a do 
+                add(linha, A[i][j] + B[i][j])
+                j = j + 1
+
+            add(MatrizSoma, linha)
+            i = i + 1
+        
+        print "Soma das Matrizes:"
+        print MatrizSoma
+    else 
+        print "Nao foi possivel somar as matrizes"
+
+    ## Multiplicacao das matrizes
+    if linha_a == linha_b then
+        produto = []
+        i = 0
+
+        while i < linha_a do
+            linha = []
+            j = 0
+
+            while j < coluna_b do
+                total = 0
+                k = 0
+
+                while k < coluna_a do
+                    total = total + A[i][k] * B[k][j]
+                    k = k + 1
+
+                add(linha, total)
+                j = j + 1
+
+            add(produto, linha)
+            i = i + 1
+
+        print "Produto das matrizes"
+        print produto
+    else
+        print "Nao foi possivel multiplicar as matrizes"

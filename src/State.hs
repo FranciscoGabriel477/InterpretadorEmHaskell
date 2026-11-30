@@ -1,3 +1,4 @@
+{-# LANGUAGE InstanceSigs #-}
 module State where
 import Scanner (Token)
 
@@ -18,8 +19,10 @@ instance Eq Value where
     (==) (VFloat f1) (VInt i2) = f1 Prelude.== fromIntegral i2
     (==) (VChar c1) (VChar c2) = c1 Prelude.== c2
     (==) (VString s1) (VString s2) = s1 Prelude.== s2
+    (==) (VBool b1) (VBool b2) = b1 Prelude.== b2
     (==) (VList l1) (VList l2) = l1 Prelude.== l2
     (==) Unit Unit = True
+    (==) _ _ = False
 
 instance Ord Value where
     (<=):: Value->Value->Bool
@@ -36,6 +39,7 @@ data Type =  UnitType
             | BoolType 
             | CharType
             | StringType 
+            | ListType
             deriving(Eq,Show)  
 
 
@@ -50,6 +54,7 @@ getType (VFloat _) = FloatType
 getType (VBool _) = BoolType 
 getType (VChar _) = CharType 
 getType (VString _) = StringType 
+getType (VList _) = ListType
 getType Unit = UnitType 
 
 
@@ -123,6 +128,36 @@ calcExp (x:xs) = case  calcExp xs of
                 VInt r2 ->  case x of
                             VFloat r1 ->VFloat (r1 ^ r2)
                             VInt r1 -> VInt (r1 ^ r2) 
+
+-- função para as listas
+
+listAccess :: Value -> [Value] -> Either String Value
+listAccess value [] = Right value
+listAccess (VList values) (VInt i : rest)
+    | i < 0 || i >= length values =
+        Left "Indice fora dos limites da lista"
+    | otherwise =
+        listAccess (values !! i) rest
+listAccess (VList _) _ =
+    Left "O indice deve ser um inteiro"
+listAccess _ _ =
+    Left "O valor acessado nao e uma lista"
+
+listUpdate :: Value -> [Value] -> Value -> Either String Value
+listUpdate _ [] newValue = Right newValue
+listUpdate (VList values) (VInt i : rest) newValue
+    | i < 0 || i >= length values =
+        Left "Indice fora dos limites da lista"
+    | otherwise =
+        case listUpdate (values !! i) rest newValue of
+            Left msg -> Left msg
+
+            Right v ->
+                Right (VList (take i values ++ [v] ++ drop (i + 1) values))
+listUpdate (VList _) _ _ =
+    Left "O indice deve ser um inteiro"
+listUpdate _ _ _ =
+    Left "O valor acessado nao e uma lista"
 
 -- funções para a tabela de funções
 
