@@ -78,6 +78,7 @@ stmt = listAssignment
         <|> loop
         <|> decision
         <|> add
+        <|> remove
         <|> (do
               rt<-returnStmt
               return(fst rt))
@@ -306,7 +307,7 @@ add = do
         if name == "add" then do
             p <- leftParentesisToken
             return (t, p)
-        else fail "Esperado add")
+        else parserZero)
 
     id <- idToken
     c <- commaToken
@@ -333,6 +334,52 @@ add = do
     else return ()
 
     return (ad : lp : id : c : fst exp ++ [rp])
+-- remove(lista, elemento)
+remove :: ParsecT [Token] ProgramState IO [Token]
+remove = do
+    pos <- getPosition
+    (rm, lp) <- try (do
+        t <- idToken
+        let Token _ (Id name) = t
+        if name == "remove" then do
+            p <- leftParentesisToken
+            return (t, p)
+        else parserZero)
+
+    id <- idToken
+    c <- commaToken
+    exp <- expression
+    rp <- rightParentesisToken
+
+    active <- checkActive
+
+    if active then do
+        s <- getState
+        execTopId <- getExecutionStackTop
+
+        let Token _ (Id varName) = id
+        let (_,_,v,iden,_) = var_search varName execTopId s
+
+        case (v, snd exp) of
+            (VList values, VInt i) ->
+                if i < 0 || i >= length values then do
+                    setPosition pos
+                    fail "Indice fora dos limites da lista"
+                else do
+                    let newList = take i values ++ drop (i + 1) values
+
+                    updateState (variable_update
+                        (varName, ListType, VList newList,
+                         iden, execTopId))
+
+            (VList _, _) ->
+                fail "O indice deve ser um inteiro"
+
+            _ -> fail "A variavel deve ser uma lista"
+
+    else return ()
+
+    return (rm : lp : id : c : fst exp ++ [rp])
 
 increment :: ParsecT [Token] ProgramState IO ([Token],Value)
 increment = (do
@@ -574,6 +621,8 @@ termEnd = (try increment)
         <|>
         (try decrement)
         <|>
+        sizeExp
+        <|>
         (try functionCall)
         <|>
         containerAccess
@@ -645,6 +694,29 @@ listExp = do
 
     return (lb : toks ++ [rb],
             if active then VList values else Unit)
+
+sizeExp :: ParsecT [Token] ProgramState IO ([Token],Value)
+sizeExp = do
+    (id, lp) <- try (do
+        t <- idToken
+        let Token _ (Id name) = t
+        if name == "size" then do
+            p <- leftParentesisToken
+            return (t, p)
+        else parserZero)
+
+    exp <- expression
+    rp <- rightParentesisToken
+
+    active <- checkActive
+
+    let tokens = id : lp : fst exp ++ [rp]
+
+    if active then
+        case snd exp of
+            VList values -> return (tokens, VInt (length values))
+            _ -> fail "O argumento de size deve ser uma lista"
+    else return (tokens, Unit)
 
 functionCall :: ParsecT [Token] ProgramState IO ([Token],Value)
 functionCall = do
