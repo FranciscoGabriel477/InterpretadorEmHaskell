@@ -1,0 +1,65 @@
+type rational_t
+    numerator: int
+    denominator: int
+
+func makeRational(a, b)
+    return rational_t(numerator = a, denominator = b)
+
+func rationalEqual(a, b)
+    return a.numerator * b.denominator == b.numerator * a.denominator
+
+func rationalAdd(a, b)
+    return rational_t(numerator = a.numerator * b.denominator + b.numerator * a.denominator, denominator = a.denominator * b.denominator)
+
+func rationalNegate(a)
+    return rational_t(numerator = 0 - a.numerator, denominator = a.denominator)
+
+func rationalSubtract(a, b)
+    return rationalAdd(a, rationalNegate(b))
+
+func rationalMultiply(a, b)
+    return rational_t(numerator = a.numerator * b.numerator, denominator = a.denominator * b.denominator)
+
+func rationalInverse(a)
+    return rational_t(numerator = a.denominator, denominator = a.numerator)
+
+func rationalDivide(a, b)
+    return rationalMultiply(a, rationalInverse(b))
+
+func printRational(value)
+    print value.numerator
+    print value.denominator
+
+func main()
+    first = makeRational(1, 2)
+    second = makeRational(2, 3)
+
+    print "Primeira fracao (numerador, denominador)"
+    printRational(first)
+    print "Segunda fracao (numerador, denominador)"
+    printRational(second)
+    print rationalEqual(first, second)
+
+    sum = rationalAdd(first, second)
+    print "Soma (numerador, denominador)"
+    printRational(sum)
+
+    negated = rationalNegate(first)
+    print "Negacao (numerador, denominador)"
+    printRational(negated)
+
+    difference = rationalSubtract(first, second)
+    print "Subtracao (numerador, denominador)"
+    printRational(difference)
+
+    product = rationalMultiply(first, second)
+    print "Multiplicacao (numerador, denominador)"
+    printRational(product)
+
+    inverse = rationalInverse(first)
+    print "Inverso (numerador, denominador)"
+    printRational(inverse)
+
+    quotient = rationalDivide(first, second)
+    print "Divisao (numerador, denominador)"
+    printRational(quotient)
