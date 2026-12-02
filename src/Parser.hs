@@ -43,16 +43,23 @@ typeDecl = do
     dedent <- dedentToken
     state <- getState
     let (_, _, _, _, _, table) = state
-    let fieldTypes = [(fieldName, typeFromName typeName) | (_, fieldName, typeName) <- fields]
-    if any (\(_, _, typeName) -> not (typeNameExists typeName table)) fields
+    let fieldTypes =
+            [ (fieldName,
+                if referencedType == name
+                    then OptionalType fieldType
+                    else fieldType)
+            | (_, fieldName, fieldType, referencedType) <- fields
+            ]
+    if any (\(_, _, _, typeName) ->
+            typeName /= name && not (typeNameExists typeName table)) fields
         then fail "tipo de campo ainda nao declarado"
         else case type_insert (name, fieldTypes) table of
             Left message -> fail message
             Right newTable -> updateState (\(vt, ft, exs, active, ident, _) ->
                 (vt, ft, exs, active, ident, newTable))
-    return (keyword : nameToken : indent : concatMap (\(tokens, _, _) -> tokens) fields ++ [dedent])
+    return (keyword : nameToken : indent : concatMap (\(tokens, _, _, _) -> tokens) fields ++ [dedent])
 
-typeField :: ParsecT [Token] ProgramState IO ([Token], String, String)
+typeField :: ParsecT [Token] ProgramState IO ([Token], String, Type, String)
 typeField = do
     fieldToken <- idToken
     colon <- colonToken
@@ -62,7 +69,8 @@ typeField = do
             Token _ (Id name) -> name
             Token _ (Type name) -> name
             _ -> ""
-    return ([fieldToken, colon, fieldType], fieldName, typeName)
+    let declaredType = typeFromName typeName
+    return ([fieldToken, colon, fieldType], fieldName, declaredType, typeName)
 
 funcDecl :: ParsecT [Token] ProgramState IO [Token]
 funcDecl = do
@@ -310,6 +318,7 @@ printp = do
                                   VChar a -> liftIO (Prelude.print a)
                                   VBool a -> liftIO (Prelude.print a)
                                   VString a -> liftIO (Prelude.print a)
+                                  VNull -> liftIO (Prelude.putStrLn "null")
                                   VList a -> liftIO (Prelude.print a))
             else return ()
             return (pt:(fst exp))
@@ -702,6 +711,10 @@ termEnd = (try increment)
 
 literalExp :: ParsecT [Token] ProgramState IO ([Token],Value)
 literalExp =
+              (do
+                nt <- nullToken
+                return ([nt], VNull))
+              <|>
               (do
                 it<-intToken
                 let Token _ (Int v) =it
