@@ -1,13 +1,14 @@
 {
 module Scanner where
 
-import System.IO -- manipulação de arquivos
+import System.IO
 }
 
 %wrapper "posn"
 
-$digit = 0-9      -- digits
-$alpha = [a-zA-Z] -- alphabetic characters
+$digit = 0-9
+$alpha = [a-zA-Z]
+$char  = [\32-\126]
 
 tokens :-
 
@@ -15,6 +16,7 @@ tokens :-
   "##".*                                 ;
   func                                   { \p s -> Token p Func}
   var                                    { \p s -> Token p Var}
+  "&"                                    { \p s -> Token p Ref}
   :                                      { \p s -> Token p Colon}
   ","                                    { \p s -> Token p Comma}
   ";"                                    { \p s -> Token p SemiColon}
@@ -42,7 +44,7 @@ tokens :-
   or                                     { \p s -> Token p Or}
   and                                    { \p s -> Token p And}
   \>                                     { \p s -> Token p Greater}
-  \<                                     { \p s -> Token p Less   }
+  \<                                     { \p s -> Token p Less}
   \>=                                    { \p s -> Token p GreaterEq}
   \<=                                    { \p s -> Token p LessEq}
   \==                                    { \p s -> Token p Equal}
@@ -59,22 +61,19 @@ tokens :-
   $digit+                                { \p s -> Token p (Int (read s))}
   $digit+ "." $digit+                    { \p s -> Token p (Float (read s))}
   $alpha [$alpha $digit \_ \']*          { \p s -> Token p (Id s)}
-  \' $alpha \'                           { \p s -> Token p (Char (s !! 1))}
-  \" ($alpha [$alpha $digit ! \_ \']*) \"  { \p s -> Token p (String (init(tail s)))}
+  \' ($char # \') \'                     { \p s -> Token p (Char (s !! 1))}
+  \" ($char # \")* \"                    { \p s -> Token p (String (init (tail s)))}
 
 {
 
--- Each action has type :: String -> Token
-
--- The token type:
 data Token =
     Token AlexPosn TokenClass
-    deriving (Eq,Show)
+    deriving (Eq, Show)
 
--- The token class type:
 data TokenClass =
   Func |
   Var |
+  Ref |
   Colon |
   SemiColon |
   Comma |
@@ -85,10 +84,10 @@ data TokenClass =
   RightParentesis |
   LeftBracket |
   RightBracket |
-  Assign | 
-  Return | 
-  And | 
-  Or | 
+  Assign |
+  Return |
+  And |
+  Or |
   If |
   EndIf |
   Else |
@@ -116,9 +115,11 @@ data TokenClass =
   Float Float |
   Char Char |
   String String
-  deriving (Eq,Show)
+  deriving (Eq, Show)
+
+getTokens :: FilePath -> IO [Token]
 getTokens fn = do
-                  fh <- openFile fn ReadMode;
-                  s <- hGetContents fh;
+                  fh <- openFile fn ReadMode
+                  s <- hGetContents fh
                   return (alexScanTokens s)
 }

@@ -4,16 +4,18 @@ import Scanner
 import Text.Parsec
 import Text.Parsec.Pos
 
--- parsers para os tokens
 genGetToken :: TokenClass -> Token -> Maybe Token
-genGetToken expectedTc t =  let Token _ (actualTc) = t in 
-                              if actualTc == expectedTc then Just t 
-                              else Nothing
+genGetToken expectedTc t = let Token _ actualTc = t in
+                             if actualTc == expectedTc then Just t
+                             else Nothing
 
 idToken :: ParsecT [Token] st IO Token
 idToken = tokenPrim show update_pos get_token where
-  get_token token@(Token p (Id x)) = Just token
-  get_token _  = Nothing
+  get_token token@(Token _ (Id _)) = Just token
+  get_token _ = Nothing
+
+refToken :: ParsecT [Token] st IO Token
+refToken = tokenPrim show update_pos (genGetToken Ref)
 
 semiColonToken :: ParsecT [Token] st IO Token
 semiColonToken = tokenPrim show update_pos (genGetToken SemiColon)
@@ -97,7 +99,7 @@ andToken :: ParsecT [Token] st IO Token
 andToken = tokenPrim show update_pos (genGetToken And)
 
 plusToken :: ParsecT [Token] st IO Token
-plusToken = tokenPrim show  update_pos (genGetToken Plus)
+plusToken = tokenPrim show update_pos (genGetToken Plus)
 
 minusToken :: ParsecT [Token] st IO Token
 minusToken = tokenPrim show update_pos (genGetToken Minus)
@@ -122,32 +124,32 @@ decrementToken = tokenPrim show update_pos (genGetToken Decrement)
 
 intToken :: ParsecT [Token] st IO Token
 intToken = tokenPrim show update_pos get_token where
-  get_token token@(Token _ (Int x)) = Just token
+  get_token token@(Token _ (Int _)) = Just token
   get_token _ = Nothing
 
 charToken :: ParsecT [Token] st IO Token
 charToken = tokenPrim show update_pos get_token where
-  get_token token@(Token _ (Char x)) = Just token
+  get_token token@(Token _ (Char _)) = Just token
   get_token _ = Nothing
 
 boolToken :: ParsecT [Token] st IO Token
 boolToken = tokenPrim show update_pos get_token where
-  get_token token@(Token _ (Bool x)) = Just token
+  get_token token@(Token _ (Bool _)) = Just token
   get_token _ = Nothing
 
 floatToken :: ParsecT [Token] st IO Token
 floatToken = tokenPrim show update_pos get_token where
-  get_token token@(Token _ (Float x)) = Just token
+  get_token token@(Token _ (Float _)) = Just token
   get_token _ = Nothing
 
 stringToken :: ParsecT [Token] st IO Token
 stringToken = tokenPrim show update_pos get_token where
-  get_token token@(Token _ (String x)) = Just token
+  get_token token@(Token _ (String _)) = Just token
   get_token _ = Nothing
 
 typeToken :: ParsecT [Token] st IO Token
 typeToken = tokenPrim show update_pos get_token where
-  get_token token@(Token _ (Type x)) = Just token
+  get_token token@(Token _ (Type _)) = Just token
   get_token _ = Nothing
 
 update_pos :: SourcePos -> Token -> [Token] -> SourcePos

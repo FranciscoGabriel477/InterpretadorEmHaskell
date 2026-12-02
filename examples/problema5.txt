@@ -1,0 +1,19 @@
+func mdc(n, m, &r)
+    if m % n == 0 then
+        r = n
+    elif n % m == 0
+        r = m
+    elif m > n
+        mdc(n, m % n, &r)
+    else
+        mdc(m, n % m, &r)
+    endif
+
+func main()
+    n = 0
+    m = 0
+    r = 0
+    input(n, int)
+    input(m, int)
+    mdc(n, m, &r)
+    print r

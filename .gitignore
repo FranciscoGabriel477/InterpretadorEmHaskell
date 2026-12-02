@@ -1,0 +1,31 @@
+# GHC compilation intermediates
+*.hi
+*.o
+*.dyn_hi
+*.dyn_o
+*.prof
+*.hp
+*.eventlog
+*.tix
+.hpc/
+
+# Generated lexer source (rebuilt from Scanner.x via `alex Scanner.x`)
+src/Scanner.hs
+
+# Compiled interpreter binaries (Linux and Windows)
+interpretador
+interpretador.exe
+*.exe
+
+# Cabal and local GHC environment files
+dist/
+dist-newstyle/
+.ghc.environment.*
+
+# Editor and OS metadata
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
