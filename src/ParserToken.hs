@@ -48,6 +48,9 @@ rightBracketToken = tokenPrim show update_pos (genGetToken RightBracket)
 dotToken :: ParsecT [Token] st IO Token
 dotToken = tokenPrim show update_pos (genGetToken Dot)
 
+nullToken :: ParsecT [Token] st IO Token
+nullToken = tokenPrim show update_pos (genGetToken NullLiteral)
+
 assignToken :: ParsecT [Token] st IO Token
 assignToken = tokenPrim show update_pos (genGetToken Assign)
 
