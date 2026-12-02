@@ -13,9 +13,12 @@ tokens :-
 
   $white+                                ;
   "##".*                                 ;
+  type                                   { \p s -> Token p DefineType}
   func                                   { \p s -> Token p Func}
+  status                                   { \p s -> Token p Status}
   var                                    { \p s -> Token p Var}
   :                                      { \p s -> Token p Colon}
+  \.                                     { \p s -> Token p Dot}
   ","                                    { \p s -> Token p Comma}
   ";"                                    { \p s -> Token p SemiColon}
   "("                                    { \p s -> Token p LeftParentesis}
@@ -29,12 +32,10 @@ tokens :-
   string                                 { \p s -> Token p (Type s)}
   =                                      { \p s -> Token p Assign}
   if                                     { \p s -> Token p If}
-  endif                                  { \p s -> Token p EndIf}
   else                                   { \p s -> Token p Else}
   elif                                   { \p s -> Token p ElseIf}
   then                                   { \p s -> Token p Then}
   while                                  { \p s -> Token p While}
-  endwhile                               { \p s -> Token p EndWhile}
   do                                     { \p s -> Token p Do}
   print                                  { \p s -> Token p Print}
   input                                  { \p s -> Token p Input}
@@ -60,7 +61,7 @@ tokens :-
   $digit+ "." $digit+                    { \p s -> Token p (Float (read s))}
   $alpha [$alpha $digit \_ \']*          { \p s -> Token p (Id s)}
   \' $alpha \'                           { \p s -> Token p (Char (s !! 1))}
-  \" ($alpha [$alpha $digit ! \_ \']*) \"  { \p s -> Token p (String (init(tail s)))}
+  \" [$alpha $digit \x20 \! \? \. \, \: \; \_ \' \-]* \" { \p s -> Token p (String (init(tail s))) }
 
 {
 
@@ -73,24 +74,28 @@ data Token =
 
 -- The token class type:
 data TokenClass =
+  DefineType |
   Func |
+  Indent |
+  Dedent |
+  EndFuncExe |
+  Status |
   Var |
   Colon |
   SemiColon |
   Comma |
   While |
-  EndWhile |
   Do |
   LeftParentesis |
   RightParentesis |
   LeftBracket |
   RightBracket |
-  Assign | 
-  Return | 
-  And | 
-  Or | 
+  Dot |
+  Assign |
+  Return |
+  And |
+  Or |
   If |
-  EndIf |
   Else |
   ElseIf |
   Then |
