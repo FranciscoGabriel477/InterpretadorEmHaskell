@@ -3,6 +3,7 @@ module State where
 import Scanner (Token)
 
 data Value = Unit
+            | VNull
             | VInt Int
             | VFloat Float
             | VBool Bool
@@ -24,6 +25,7 @@ instance Eq Value where
     (==) (VList l1) (VList l2) = l1 Prelude.== l2
     (==) (VRecord t1 f1) (VRecord t2 f2) = t1 Prelude.== t2 && f1 Prelude.== f2
     (==) Unit Unit = True
+    (==) VNull VNull = True
     (==) _ _ = False
 
 instance Ord Value where
@@ -36,6 +38,7 @@ instance Ord Value where
     (<=) (VString s1) (VString s2) = s1 Prelude.<= s2
 
 data Type =  UnitType
+            | NullType
             | IntType    
             | FloatType 
             | BoolType 
@@ -43,6 +46,7 @@ data Type =  UnitType
             | StringType 
             | ListType
             | UserType String
+            | OptionalType Type
             deriving(Eq,Show)  
 
 
@@ -54,6 +58,7 @@ type TypeTable = [TypeDef]
 type ProgramState = (VarTable,FuncTable,ExecutionStack,Bool,Int,TypeTable)
 
 getType:: Value -> Type
+getType VNull = NullType
 getType (VInt _) = IntType   
 getType (VFloat _) = FloatType 
 getType (VBool _) = BoolType 
@@ -86,6 +91,9 @@ type_search name ((n, fields):rest)
 -- Verifica se um valor corresponde ao tipo declarado
 
 valueMatchesType :: Value -> Type -> Bool
+valueMatchesType VNull (OptionalType _) = True
+valueMatchesType value (OptionalType innerType) =
+    valueMatchesType value innerType
 valueMatchesType value expectedType =
     getType value == expectedType
 
