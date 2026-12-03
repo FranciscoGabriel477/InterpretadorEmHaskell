@@ -13,10 +13,13 @@ tokens :-
 
   $white+                                ;
   "##".*                                 ;
+  type                                   { \p s -> Token p DefineType}
   func                                   { \p s -> Token p Func}
   status                                   { \p s -> Token p Status}
   var                                    { \p s -> Token p Var}
   :                                      { \p s -> Token p Colon}
+  \.                                     { \p s -> Token p Dot}
+  null                                   { \p s -> Token p NullLiteral}
   ","                                    { \p s -> Token p Comma}
   ";"                                    { \p s -> Token p SemiColon}
   "("                                    { \p s -> Token p LeftParentesis}
@@ -72,6 +75,7 @@ data Token =
 
 -- The token class type:
 data TokenClass =
+  DefineType |
   Func |
   Indent |
   Dedent |
@@ -87,6 +91,8 @@ data TokenClass =
   RightParentesis |
   LeftBracket |
   RightBracket |
+  Dot |
+  NullLiteral |
   Assign |
   Return |
   And |

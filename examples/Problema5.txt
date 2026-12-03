@@ -1,0 +1,104 @@
+type Node
+    key: int
+    left: Node
+    right: Node
+
+func insert(root, key)
+    if root == null then
+        return Node(key = key, left = null, right = null)
+
+    if key < root.key then
+        root.left = insert(root.left, key)
+    else
+        root.right = insert(root.right, key)
+
+    return root
+
+func buildTree(values)
+    if size(values) == 0 then
+        return null
+
+    root = insert(null, values[0])
+    i = 1
+    while i < size(values) do
+        root = insert(root, values[i])
+        i = i + 1
+
+    return root
+
+func findMinimum(root, level)
+    if root.left == null then
+        return [root.key, level]
+
+    return findMinimum(root.left, level + 1)
+
+func findMaximum(root, level)
+    if root.right == null then
+        return [root.key, level]
+
+    return findMaximum(root.right, level + 1)
+
+func treeHeight(root)
+    if root == null then
+        return 0
+
+    leftHeight = treeHeight(root.left)
+    rightHeight = treeHeight(root.right)
+    if leftHeight > rightHeight then
+        return leftHeight + 1
+    else
+        return rightHeight + 1
+
+func printLevel(root, targetLevel)
+    if root == null then
+        return []
+
+    if targetLevel == 0 then
+        print root.key
+    else
+        printLevel(root.left, targetLevel - 1)
+        printLevel(root.right, targetLevel - 1)
+
+func printTreeByLevel(root)
+    level = 0
+    levels = treeHeight(root)
+    while level < levels do
+        print "Nivel"
+        print level
+        printLevel(root, level)
+        level = level + 1
+
+func main()
+    count = 0
+    value = 0
+    values = []
+
+    print "Quantidade de chaves:"
+    input(count, int)
+
+    i = 0
+    while i < count do
+        print "Digite uma chave:"
+        input(value, int)
+        add(values, value)
+        i = i + 1
+
+    if count > 0 then
+        root = buildTree(values)
+        minimum = findMinimum(root, 0)
+        maximum = findMaximum(root, 0)
+
+        print "Chave minima:"
+        print minimum[0]
+        print "Nivel da chave minima:"
+        print minimum[1]
+
+        print "Chave maxima:"
+        print maximum[0]
+        print "Nivel da chave maxima:"
+        print maximum[1]
+
+        print "Arvore impressa nivel a nivel:"
+        printTreeByLevel(root)
+    else
+        print "A sequencia esta vazia; nao ha arvore para consultar."

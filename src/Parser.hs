@@ -10,19 +10,67 @@ import System.Environment (getArgs)
 import Control.Monad.IO.Class (MonadIO(liftIO))
 import Text.Parsec (updateState)
 
+data Access = IndexAccess Value | FieldAccess String
+
 -- não terminais
 program :: ParsecT [Token] ProgramState IO [Token]
 program = do
+            types <- typeDecls
             fs <- funcDecls
             s<-getState
             eof
-            return fs
+            return (types ++ fs)
 
 funcDecls :: ParsecT [Token] ProgramState IO [Token]
 funcDecls = do
                f <- funcDecl
                fs <- funcDecls <|> return []
                return (f ++ fs)
+
+typeDecls :: ParsecT [Token] ProgramState IO [Token]
+typeDecls = do
+              td <- try typeDecl
+              rest <- typeDecls <|> return []
+              return (td ++ rest)
+
+typeDecl :: ParsecT [Token] ProgramState IO [Token]
+typeDecl = do
+    keyword <- defineTypeToken
+    nameToken <- idToken
+    let Token _ (Id name) = nameToken
+    indent <- indentToken <?> "campos indentados do tipo"
+    fields <- many1 typeField
+    dedent <- dedentToken
+    state <- getState
+    let (_, _, _, _, _, table) = state
+    let fieldTypes =
+            [ (fieldName,
+                if referencedType == name
+                    then OptionalType fieldType
+                    else fieldType)
+            | (_, fieldName, fieldType, referencedType) <- fields
+            ]
+    if any (\(_, _, _, typeName) ->
+            typeName /= name && not (typeNameExists typeName table)) fields
+        then fail "tipo de campo ainda nao declarado"
+        else case type_insert (name, fieldTypes) table of
+            Left message -> fail message
+            Right newTable -> updateState (\(vt, ft, exs, active, ident, _) ->
+                (vt, ft, exs, active, ident, newTable))
+    return (keyword : nameToken : indent : concatMap (\(tokens, _, _, _) -> tokens) fields ++ [dedent])
+
+typeField :: ParsecT [Token] ProgramState IO ([Token], String, Type, String)
+typeField = do
+    fieldToken <- idToken
+    colon <- colonToken
+    fieldType <- typeToken <|> idToken
+    let Token _ (Id fieldName) = fieldToken
+    let typeName = case fieldType of
+            Token _ (Id name) -> name
+            Token _ (Type name) -> name
+            _ -> ""
+    let declaredType = typeFromName typeName
+    return ([fieldToken, colon, fieldType], fieldName, declaredType, typeName)
 
 funcDecl :: ParsecT [Token] ProgramState IO [Token]
 funcDecl = do
@@ -53,10 +101,10 @@ block = do
           if active then
                 do
                   s <- getState
-                  let (vart,funct,exes,act,i) = s
+                  let (vart,funct,exes,act,i,tt) = s
                   iden <- getIdent
                   exesIdTop <- getExecutionStackTop
-                  updateState(changeState ((filter (\(_,_,_,i,s) -> not (i == iden && s == exesIdTop)) vart),funct,exes,act,i))
+                  updateState(changeState ((filter (\(_,_,_,i,s) -> not (i == iden && s == exesIdTop)) vart),funct,exes,act,i,tt))
           else return ()
           updateState(decrementIdent)
           hasReturn <- hasExecutionStackTopReturnValue
@@ -128,7 +176,7 @@ listAssignment :: ParsecT [Token] ProgramState IO [Token]
 listAssignment = do
     id <- try (do
         i <- idToken
-        lookAhead leftBracketToken
+        lookAhead (leftBracketToken <|> dotToken)
         return i)
     acc <- many1 access
     as <- assignToken
@@ -141,12 +189,13 @@ listAssignment = do
 
         let Token _ (Id varName) = id
         let (_,_,v,iden,_) = var_search varName execTopId s
-        let indices = map snd acc
+        let path = map snd acc
+        let (_, _, _, _, _, typeTable) = s
 
-        case listUpdate v indices (snd exp) of
+        case accessUpdate v path (snd exp) typeTable of
             Right newValue ->
                 updateState (variable_update
-                    (varName, ListType, newValue, iden, execTopId))
+                    (varName, getType newValue, newValue, iden, execTopId))
 
             Left msg -> fail msg
     else return ()
@@ -269,6 +318,7 @@ printp = do
                                   VChar a -> liftIO (Prelude.print a)
                                   VBool a -> liftIO (Prelude.print a)
                                   VString a -> liftIO (Prelude.print a)
+                                  VNull -> liftIO (Prelude.putStrLn "null")
                                   VList a -> liftIO (Prelude.print a))
             else return ()
             return (pt:(fst exp))
@@ -623,6 +673,8 @@ termEnd = (try increment)
         <|>
         sizeExp
         <|>
+        (try recordConstructor)
+        <|>
         (try functionCall)
         <|>
         containerAccess
@@ -659,6 +711,10 @@ termEnd = (try increment)
 
 literalExp :: ParsecT [Token] ProgramState IO ([Token],Value)
 literalExp =
+              (do
+                nt <- nullToken
+                return ([nt], VNull))
+              <|>
               (do
                 it<-intToken
                 let Token _ (Int v) =it
@@ -756,6 +812,48 @@ functionCall = do
 
                   else return(id:(fst rest),Unit)
 
+recordConstructor :: ParsecT [Token] ProgramState IO ([Token], Value)
+recordConstructor = do
+    typeTokenId <- idToken
+    let Token _ (Id typeName) = typeTokenId
+    lp <- leftParentesisToken
+    fields <- constructorFields
+    rp <- rightParentesisToken
+    active <- checkActive
+    value <- if not active
+        then return Unit
+        else do
+            state <- getState
+            let (_, _, _, _, _, table) = state
+            case record_create typeName
+                    [(name, fieldValue) | (_, name, fieldValue) <- fields]
+                    table of
+                Left message -> fail message
+                Right result -> return result
+    let fieldTokens = concatMap (\(tokens, _, _) -> tokens) fields
+    return (typeTokenId : lp : fieldTokens ++ [rp], value)
+
+constructorFields :: ParsecT [Token] ProgramState IO [([Token], String, Value)]
+constructorFields = do
+    first <- optionMaybe constructorField
+    case first of
+        Nothing -> return []
+        Just field -> do
+            rest <- many (do
+                comma <- commaToken
+                next <- constructorField
+                return (comma, next))
+            return (field : [ (comma : tokens, name, value)
+                            | (comma, (tokens, name, value)) <- rest ])
+
+constructorField :: ParsecT [Token] ProgramState IO ([Token], String, Value)
+constructorField = do
+    nameToken <- idToken
+    assign <- assignToken
+    value <- expression
+    let Token _ (Id name) = nameToken
+    return (nameToken : assign : fst value, name, snd value)
+
 paramsToCall :: ParsecT [Token] ProgramState IO ([Token],[Value])
 paramsToCall = do
                   lp <- leftParentesisToken
@@ -767,13 +865,13 @@ containerAccess :: ParsecT [Token] ProgramState IO ([Token],Value)
 containerAccess = do
     id <- try (do
         i <- idToken
-        lookAhead leftBracketToken
+        lookAhead (leftBracketToken <|> dotToken)
         return i)
 
     acc <- many1 access
 
     let tokens = id : concatMap fst acc
-    let indices = map snd acc
+        path = map snd acc
 
     active <- checkActive
 
@@ -784,19 +882,48 @@ containerAccess = do
         let Token _ (Id varName) = id
         let (_,_,v,_,_) = var_search varName execTopId s
 
-        case listAccess v indices of
+        case accessRead v path of
             Right value -> return (tokens, value)
             Left msg -> fail msg
 
     else return (tokens, Unit)
 
-access :: ParsecT [Token] ProgramState IO ([Token],Value)
+access :: ParsecT [Token] ProgramState IO ([Token],Access)
 access = do
-    lb <- leftBracketToken
-    exp <- expression
-    rb <- rightBracketToken
+    try (do
+        lb <- leftBracketToken
+        exp <- expression
+        rb <- rightBracketToken
+        return (lb : fst exp ++ [rb], IndexAccess (snd exp)))
+      <|> (do
+        dot <- dotToken
+        field <- idToken
+        let Token _ (Id name) = field
+        return ([dot, field], FieldAccess name))
 
-    return (lb : fst exp ++ [rb], snd exp)
+accessRead :: Value -> [Access] -> Either String Value
+accessRead value [] = Right value
+accessRead value (IndexAccess index : rest) = do
+    next <- listAccess value [index]
+    accessRead next rest
+accessRead value (FieldAccess field : rest) = do
+    next <- record_get value field
+    accessRead next rest
+
+accessUpdate :: Value -> [Access] -> Value -> TypeTable -> Either String Value
+accessUpdate _ [] newValue _ = Right newValue
+accessUpdate (VList values) (IndexAccess (VInt index) : rest) newValue table
+    | index < 0 || index >= length values = Left "Indice fora dos limites da lista"
+    | otherwise = do
+        updated <- accessUpdate (values !! index) rest newValue table
+        Right (VList (take index values ++ [updated] ++ drop (index + 1) values))
+accessUpdate (VList _) (IndexAccess _ : _) _ _ = Left "O indice deve ser um inteiro"
+accessUpdate record@(VRecord _ _) (FieldAccess field : rest) newValue table = do
+    current <- record_get record field
+    updated <- accessUpdate current rest newValue table
+    record_update_checked record field updated table
+accessUpdate _ (IndexAccess _ : _) _ _ = Left "O valor acessado nao e uma lista"
+accessUpdate _ (FieldAccess _ : _) _ _ = Left "A variavel nao e um registro"
 
 
 status::ParsecT [Token] ProgramState IO ([Token])
@@ -810,52 +937,52 @@ status= do
 checkActive :: ParsecT [Token] ProgramState IO (Bool)
 checkActive = do
                 s <- getState
-                let (_,_,_,active,_) = s
+                let (_,_,_,active,_,_) = s
                 return active
 
 getIdent :: ParsecT [Token] ProgramState IO (Int)
 getIdent = do
                 s <- getState
-                let (_,_,_,_,iden) = s
+                let (_,_,_,_,iden,_) = s
                 return iden
                 
 getExecutionStackTop :: ParsecT [Token] ProgramState IO (String)
 getExecutionStackTop = do
                 s <- getState
-                let (_,_,(xs,_),_,_) = s
+                let (_,_,(xs,_),_,_,_) = s
                 let (topR,_,_,_) = head xs
                 return topR
 
 getExecutionStackTopValue :: ParsecT [Token] ProgramState IO (Value)
 getExecutionStackTopValue = do
                 s <- getState
-                let (_,_,(xs,_),_,_) = s
+                let (_,_,(xs,_),_,_,_) = s
                 let (_,_,topV,_) = head xs
                 return topV
 
 getExecutionStackTopTokens :: ParsecT [Token] ProgramState IO ([Token])
 getExecutionStackTopTokens = do
                 s <- getState
-                let (_,_,(xs,_),_,_) = s
+                let (_,_,(xs,_),_,_,_) = s
                 let (_,topTk,_,_) = head xs
                 return topTk
 
 hasExecutionStackTopReturnValue :: ParsecT [Token] ProgramState IO (Bool)
 hasExecutionStackTopReturnValue= do
                 s <- getState
-                let (_,_,(xs,_),_,_) = s
+                let (_,_,(xs,_),_,_,_) = s
                 let (_,_,_,topHr) = head xs
                 return topHr
 
 
 executionStack_pop :: ProgramState -> ParsecT [Token] ProgramState IO ProgramState
-executionStack_pop (vt,ft,((id1,_,_,_):exs,n),act,iden) = do
+executionStack_pop (vt,ft,((id1,_,_,_):exs,n),act,iden,tt) = do
     let nvt = filter (\(_,_,_,_,s) -> s /= id1) vt -- correção remoção das variáveis locais, antes retornava a mesma tabela sem salvar as modificações 
-    updateState (changeState (nvt,ft,(exs,n),act,iden))
-    return (nvt,ft,(exs,n),act,iden)
+    updateState (changeState (nvt,ft,(exs,n),act,iden,tt))
+    return (nvt,ft,(exs,n),act,iden,tt)
 
 parser :: [Token] -> IO (Either ParseError [Token])
-parser = runParserT program ([],[],([("main",[],Unit,False)],0),False,0) "Parsing error!"
+parser = runParserT program ([],[],([("main",[],Unit,False)],0),False,0,[]) "Parsing error!"
 
 main :: IO ()
 main = do
