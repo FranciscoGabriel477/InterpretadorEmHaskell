@@ -1,0 +1,425 @@
+## ============================================================================
+## TESTBENCH CONSOLIDADA - PROBLEMAS DE EXPERIMENTACAO DOS INTERPRETADORES
+## ============================================================================
+
+type rational_t
+    numerador : int
+    denominador : int
+
+type NoABB
+    chave : int
+    esq : NoABB
+    dir : NoABB
+
+type ResultadoBusca
+    chave : int
+    nivel : int
+    encontrada : bool
+
+func assertEq(rotulo, atual, esperado, &passados, &total)
+    total++
+    if atual == esperado then
+        passados++
+    else
+        print "FAIL:"
+        print rotulo
+        print atual
+        print esperado
+    endif
+
+## ----------------------------------------------------------------------------
+## Problema 1
+## ----------------------------------------------------------------------------
+func p1_avaliarExpressao(x, y, c)
+    return (x ^ 2) - y + c
+
+## ----------------------------------------------------------------------------
+## Problema 2
+## ----------------------------------------------------------------------------
+func p2_contarIntervalos(&c0_25, &c26_50, &c51_75, &c76_100)
+    c0_25 = 0
+    c26_50 = 0
+    c51_75 = 0
+    c76_100 = 0
+    valor = 0.0
+    input(valor, float)
+    while valor >= 0.0 do
+        if valor >= 0.0 and valor <= 25.0 then
+            c0_25++
+        elif valor >= 26.0 and valor <= 50.0 then
+            c26_50++
+        elif valor >= 51.0 and valor <= 75.0 then
+            c51_75++
+        elif valor >= 76.0 and valor <= 100.0 then
+            c76_100++
+        endif
+        input(valor, float)
+    endwhile
+
+## ----------------------------------------------------------------------------
+## Problema 3
+## ----------------------------------------------------------------------------
+func p3_lerMatriz(linhas, colunas)
+    matriz = []
+    i = 0
+    while i < linhas do
+        linha = []
+        j = 0
+        while j < colunas do
+            elem = 0.0
+            input(elem, float)
+            add(linha, elem)
+            j++
+        endwhile
+        add(matriz, linha)
+        i++
+    endwhile
+    return matriz
+
+func p3_imprimirMatriz(matriz, linhas)
+    i = 0
+    while i < linhas do
+        print matriz[i]
+        i++
+    endwhile
+    return 0
+
+func p3_somarMatrizes(matA, matB, linhas, colunas)
+    resultado = []
+    i = 0
+    while i < linhas do
+        linha = []
+        j = 0
+        while j < colunas do
+            add(linha, matA[i][j] + matB[i][j])
+            j++
+        endwhile
+        add(resultado, linha)
+        i++
+    endwhile
+    return resultado
+
+func p3_multiplicarMatrizes(matA, matB, linhasA, colunasA, colunasB)
+    resultado = []
+    i = 0
+    while i < linhasA do
+        linha = []
+        j = 0
+        while j < colunasB do
+            soma = 0.0
+            k = 0
+            while k < colunasA do
+                soma = soma + (matA[i][k] * matB[k][j])
+                k++
+            endwhile
+            add(linha, soma)
+            j++
+        endwhile
+        add(resultado, linha)
+        i++
+    endwhile
+    return resultado
+
+## ----------------------------------------------------------------------------
+## Problema 4
+## ----------------------------------------------------------------------------
+func p4_absInt(x)
+    if x < 0 then
+        return -x
+    endif
+    return x
+
+func p4_mdcInt(a, b)
+    x = p4_absInt(a)
+    y = p4_absInt(b)
+    if x == 0 then
+        return y
+    endif
+    if y == 0 then
+        return x
+    endif
+    while (y == 0) == false do
+        resto = x % y
+        x = y
+        y = resto
+    endwhile
+    return x
+
+func criarRacional(a, b)
+    if b == 0 then
+        print "Erro: denominador zero na criacao de rational_t"
+        return rational_t(numerador = 0, denominador = 1)
+    endif
+    num = a
+    den = b
+    if den < 0 then
+        num = -num
+        den = -den
+    endif
+    if num == 0 then
+        return rational_t(numerador = 0, denominador = 1)
+    endif
+    divisor = p4_mdcInt(num, den)
+    return rational_t(numerador = int(num / divisor), denominador = int(den / divisor))
+
+func saoIguaisRacional(r1, r2)
+    return (r1.numerador * r2.denominador) == (r2.numerador * r1.denominador)
+
+func somarRacional(r1, r2)
+    return criarRacional((r1.numerador * r2.denominador) + (r2.numerador * r1.denominador), r1.denominador * r2.denominador)
+
+func negarRacional(r)
+    return criarRacional(-r.numerador, r.denominador)
+
+func subtrairRacional(r1, r2)
+    return criarRacional((r1.numerador * r2.denominador) - (r2.numerador * r1.denominador), r1.denominador * r2.denominador)
+
+func multiplicarRacional(r1, r2)
+    return criarRacional(r1.numerador * r2.numerador, r1.denominador * r2.denominador)
+
+func inversoRacional(r)
+    if r.numerador == 0 then
+        print "Erro: inverso de racional nulo"
+        return rational_t(numerador = 0, denominador = 1)
+    endif
+    return criarRacional(r.denominador, r.numerador)
+
+func dividirRacional(r1, r2)
+    if r2.numerador == 0 then
+        print "Erro: divisao por racional nulo"
+        return rational_t(numerador = 0, denominador = 1)
+    endif
+    return multiplicarRacional(r1, inversoRacional(r2))
+
+## ----------------------------------------------------------------------------
+## Problema 5
+## ----------------------------------------------------------------------------
+func mdc(n, m, &r)
+    if m % n == 0 then
+        r = n
+    elif n % m == 0 then
+        r = m
+    elif m > n then
+        mdc(n, m % n, &r)
+    else
+        mdc(m, n % m, &r)
+    endif
+
+## ----------------------------------------------------------------------------
+## Problema 6
+## ----------------------------------------------------------------------------
+func p6_inserirNo(raiz, valor)
+    if raiz == null then
+        return NoABB(chave = valor)
+    endif
+    if valor < raiz.chave then
+        raiz.esq = p6_inserirNo(raiz.esq, valor)
+    else
+        raiz.dir = p6_inserirNo(raiz.dir, valor)
+    endif
+    return raiz
+
+func p6_construirABB(sequencia)
+    raiz = null
+    i = 0
+    tam = size(sequencia)
+    while i < tam do
+        raiz = p6_inserirNo(raiz, sequencia[i])
+        i++
+    endwhile
+    return raiz
+
+func p6_encontrarMinimo(raiz)
+    if raiz == null then
+        return ResultadoBusca(chave = 0, nivel = -1, encontrada = false)
+    endif
+    atual = raiz
+    nivel = 0
+    while (atual.esq == null) == false do
+        atual = atual.esq
+        nivel++
+    endwhile
+    return ResultadoBusca(chave = atual.chave, nivel = nivel, encontrada = true)
+
+func p6_encontrarMaximo(raiz)
+    if raiz == null then
+        return ResultadoBusca(chave = 0, nivel = -1, encontrada = false)
+    endif
+    atual = raiz
+    nivel = 0
+    while (atual.dir == null) == false do
+        atual = atual.dir
+        nivel++
+    endwhile
+    return ResultadoBusca(chave = atual.chave, nivel = nivel, encontrada = true)
+
+func p6_imprimirPorNivel(raiz)
+    if raiz == null then
+        print "Arvore vazia"
+        return 0
+    endif
+    nivelAtual = [raiz]
+    nivel = 0
+    while size(nivelAtual) > 0 do
+        chavesNivel = []
+        proximoNivel = []
+        i = 0
+        tam = size(nivelAtual)
+        while i < tam do
+            no = nivelAtual[i]
+            add(chavesNivel, no.chave)
+            if (no.esq == null) == false then
+                add(proximoNivel, no.esq)
+            endif
+            if (no.dir == null) == false then
+                add(proximoNivel, no.dir)
+            endif
+            i++
+        endwhile
+        print "Nivel:"
+        print nivel
+        print chavesNivel
+        nivelAtual = proximoNivel
+        nivel++
+    endwhile
+    return nivel
+
+## ----------------------------------------------------------------------------
+## Execucao e validacao de todos os problemas
+## ----------------------------------------------------------------------------
+func main()
+    passados = 0
+    total = 0
+
+    ## --- Validacao Problema 1 ---
+    print "=== PROBLEMA 1 ==="
+    x = 3.5
+    y = 2.25
+    c = 10
+    resP1 = p1_avaliarExpressao(x, y, c)
+    print resP1
+    assertEq("P1_expressao", resP1, 20.0, &passados, &total)
+
+    ## --- Validacao Problema 2 ---
+    print "=== PROBLEMA 2 ==="
+    f1 = 0
+    f2 = 0
+    f3 = 0
+    f4 = 0
+    p2_contarIntervalos(&f1, &f2, &f3, &f4)
+    print f1
+    print f2
+    print f3
+    print f4
+    assertEq("P2_intervalo_0_25", f1, 3, &passados, &total)
+    assertEq("P2_intervalo_26_50", f2, 2, &passados, &total)
+    assertEq("P2_intervalo_51_75", f3, 2, &passados, &total)
+    assertEq("P2_intervalo_76_100", f4, 2, &passados, &total)
+
+    ## --- Validacao Problema 3 ---
+    print "=== PROBLEMA 3 ==="
+    linA = 0
+    colA = 0
+    input(linA, int)
+    input(colA, int)
+    matA = p3_lerMatriz(linA, colA)
+
+    linB = 0
+    colB = 0
+    input(linB, int)
+    input(colB, int)
+    matB = p3_lerMatriz(linB, colB)
+
+    somaPossivel = (linA == linB) and (colA == colB)
+    prodPossivel = (colA == linB)
+    assertEq("P3_soma_possivel", somaPossivel, true, &passados, &total)
+    assertEq("P3_prod_possivel", prodPossivel, true, &passados, &total)
+
+    matSoma = p3_somarMatrizes(matA, matB, linA, colA)
+    matProd = p3_multiplicarMatrizes(matA, matB, linA, colA, colB)
+    print "Soma:"
+    p3_imprimirMatriz(matSoma, linA)
+    print "Produto:"
+    p3_imprimirMatriz(matProd, linA)
+
+    assertEq("P3_soma_0_0", matSoma[0][0], 6.0, &passados, &total)
+    assertEq("P3_soma_1_1", matSoma[1][1], 12.0, &passados, &total)
+    assertEq("P3_prod_0_0", matProd[0][0], 19.0, &passados, &total)
+    assertEq("P3_prod_0_1", matProd[0][1], 22.0, &passados, &total)
+    assertEq("P3_prod_1_0", matProd[1][0], 43.0, &passados, &total)
+    assertEq("P3_prod_1_1", matProd[1][1], 50.0, &passados, &total)
+
+    ## --- Validacao Problema 4 ---
+    print "=== PROBLEMA 4 ==="
+    r1 = criarRacional(2, 4)
+    r2 = criarRacional(3, 6)
+    r3 = criarRacional(2, 3)
+
+    assertEq("P4_A_num", r1.numerador, 1, &passados, &total)
+    assertEq("P4_A_den", r1.denominador, 2, &passados, &total)
+    assertEq("P4_B_iguais", saoIguaisRacional(r1, r2), true, &passados, &total)
+    assertEq("P4_B_diferentes", saoIguaisRacional(r1, r3), false, &passados, &total)
+
+    rSoma = somarRacional(r1, r3)
+    assertEq("P4_C_soma_num", rSoma.numerador, 7, &passados, &total)
+    assertEq("P4_C_soma_den", rSoma.denominador, 6, &passados, &total)
+
+    rNeg = negarRacional(r3)
+    assertEq("P4_C_neg_num", rNeg.numerador, -2, &passados, &total)
+    assertEq("P4_C_neg_den", rNeg.denominador, 3, &passados, &total)
+
+    rSub = subtrairRacional(r1, r3)
+    assertEq("P4_C_sub_num", rSub.numerador, -1, &passados, &total)
+    assertEq("P4_C_sub_den", rSub.denominador, 6, &passados, &total)
+
+    rMul = multiplicarRacional(r1, r3)
+    assertEq("P4_C_mul_num", rMul.numerador, 1, &passados, &total)
+    assertEq("P4_C_mul_den", rMul.denominador, 3, &passados, &total)
+
+    rInv = inversoRacional(r3)
+    assertEq("P4_C_inv_num", rInv.numerador, 3, &passados, &total)
+    assertEq("P4_C_inv_den", rInv.denominador, 2, &passados, &total)
+
+    rDiv = dividirRacional(r1, r3)
+    assertEq("P4_C_div_num", rDiv.numerador, 3, &passados, &total)
+    assertEq("P4_C_div_den", rDiv.denominador, 4, &passados, &total)
+
+    ## --- Validacao Problema 5 ---
+    print "=== PROBLEMA 5 ==="
+    resMdc = 0
+    mdc(48, 18, &resMdc)
+    print resMdc
+    assertEq("P5_mdc_48_18", resMdc, 6, &passados, &total)
+    mdc(17, 13, &resMdc)
+    assertEq("P5_mdc_coprimos", resMdc, 1, &passados, &total)
+    mdc(7, 21, &resMdc)
+    assertEq("P5_mdc_divisor", resMdc, 7, &passados, &total)
+
+    ## --- Validacao Problema 6 ---
+    print "=== PROBLEMA 6 ==="
+    abb = p6_construirABB([])
+    assertEq("P6_A_arvore_vazia", abb == null, true, &passados, &total)
+
+    seq = [50, 30, 70, 20, 40, 60, 80, 10, 35]
+    abb = p6_construirABB(seq)
+
+    minABB = p6_encontrarMinimo(abb)
+    assertEq("P6_B_min_chave", minABB.chave, 10, &passados, &total)
+    assertEq("P6_B_min_nivel", minABB.nivel, 3, &passados, &total)
+
+    maxABB = p6_encontrarMaximo(abb)
+    assertEq("P6_C_max_chave", maxABB.chave, 80, &passados, &total)
+    assertEq("P6_C_max_nivel", maxABB.nivel, 2, &passados, &total)
+
+    niveisImpressos = p6_imprimirPorNivel(abb)
+    assertEq("P6_D_total_niveis", niveisImpressos, 4, &passados, &total)
+
+    print "PASSADOS:"
+    print passados
+    print "TOTAL:"
+    print total
+    if passados == total then
+        print "ALL_PROBLEMS_PASSED"
+    else
+        print "SOME_PROBLEMS_FAILED"
+    endif

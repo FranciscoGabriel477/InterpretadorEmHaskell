@@ -23,6 +23,12 @@ semiColonToken = tokenPrim show update_pos (genGetToken SemiColon)
 commaToken :: ParsecT [Token] st IO Token
 commaToken = tokenPrim show update_pos (genGetToken Comma)
 
+colonToken :: ParsecT [Token] st IO Token
+colonToken = tokenPrim show update_pos (genGetToken Colon)
+
+dotToken :: ParsecT [Token] st IO Token
+dotToken = tokenPrim show update_pos (genGetToken Dot)
+
 leftParentesisToken :: ParsecT [Token] st IO Token
 leftParentesisToken = tokenPrim show update_pos (genGetToken LeftParentesis)
 
@@ -43,6 +49,9 @@ returnToken = tokenPrim show update_pos (genGetToken Return)
 
 funcToken :: ParsecT [Token] st IO Token
 funcToken = tokenPrim show update_pos (genGetToken Func)
+
+defineTypeToken :: ParsecT [Token] st IO Token
+defineTypeToken = tokenPrim show update_pos (genGetToken DefineType)
 
 ifToken :: ParsecT [Token] st IO Token
 ifToken = tokenPrim show update_pos (genGetToken If)
@@ -73,6 +82,9 @@ printToken = tokenPrim show update_pos (genGetToken Print)
 
 inputToken :: ParsecT [Token] st IO Token
 inputToken = tokenPrim show update_pos (genGetToken Input)
+
+statusToken :: ParsecT [Token] st IO Token
+statusToken = tokenPrim show update_pos (genGetToken Status)
 
 greaterToken :: ParsecT [Token] st IO Token
 greaterToken = tokenPrim show update_pos (genGetToken Greater)
@@ -118,6 +130,9 @@ incrementToken = tokenPrim show update_pos (genGetToken Increment)
 
 decrementToken :: ParsecT [Token] st IO Token
 decrementToken = tokenPrim show update_pos (genGetToken Decrement)
+
+nullToken :: ParsecT [Token] st IO Token
+nullToken = tokenPrim show update_pos (genGetToken NullLiteral)
 
 intToken :: ParsecT [Token] st IO Token
 intToken = tokenPrim show update_pos get_token where

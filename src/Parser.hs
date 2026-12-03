@@ -12,12 +12,15 @@ import Data.Maybe (fromMaybe, isJust)
 data CallArg = ArgExpr ([Token], Value)
              | ArgRef [Token] String
 
+data Access = IndexAccess Value
+            | FieldAccess String
+
 program :: ParsecT [Token] ProgramState IO [Token]
 program = do
             updateState (changeActive True)
             items <- many topLevelItem
             eof
-            (_, funcTable, _) <- getState
+            (_, funcTable, _, _) <- getState
             case lookupFunc "main" funcTable of
               Just _  -> do
                            _ <- invokeFunction "main" []
@@ -28,7 +31,41 @@ program = do
             return (concat items)
 
 topLevelItem :: ParsecT [Token] ProgramState IO [Token]
-topLevelItem = funcDecl <|> stmt
+topLevelItem = typeDecl <|> funcDecl <|> stmt
+
+typeDecl :: ParsecT [Token] ProgramState IO [Token]
+typeDecl = do
+             dt <- defineTypeToken
+             nameTok <- idToken
+             let Token _ (Id typeName) = nameTok
+             fields <- many1 (try typeField)
+             s@(_, _, typeTable, _) <- getState
+             let fieldDefs =
+                     [ (fName,
+                        if refTypeName == typeName
+                          then OptionalType fType
+                          else fType)
+                     | (_, fName, fType, refTypeName) <- fields
+                     ]
+             if any (\(_, _, _, refTypeName) ->
+                     refTypeName /= typeName && not (typeNameExists refTypeName typeTable)) fields
+               then fail ("Tipo de campo ainda nao declarado na definicao de '" ++ typeName ++ "'")
+               else case type_insert_checked (typeName, fieldDefs) s of
+                      Right s' -> putState s'
+                      Left err -> fail err
+             return (dt : nameTok : concatMap (\(toks, _, _, _) -> toks) fields)
+
+typeField :: ParsecT [Token] ProgramState IO ([Token], String, Type, String)
+typeField = do
+              fieldTok <- idToken
+              col <- colonToken
+              typeTok <- typeToken <|> idToken
+              let Token _ (Id fieldName) = fieldTok
+              let refTypeName = case typeTok of
+                                  Token _ (Id tn)   -> tn
+                                  Token _ (Type tn) -> tn
+                                  _                 -> ""
+              return ([fieldTok, col, typeTok], fieldName, typeFromName refTypeName, refTypeName)
 
 funcDecl :: ParsecT [Token] ProgramState IO [Token]
 funcDecl = do
@@ -90,10 +127,10 @@ stmts = do
 
 stmt :: ParsecT [Token] ProgramState IO [Token]
 stmt = do
-         isIdxAssign <- option False (lookAhead (try (idToken >> leftBracketToken >> return True)))
-         if isIdxAssign then indexedAssignment
+         isLvalueAssign <- option False (lookAhead (try (idToken >> (leftBracketToken <|> dotToken) >> return True)))
+         if isLvalueAssign then lvalueAssignment
          else do
-           isAssign <- option False (lookAhead (try (idToken >> assignToken >> return True)))
+           isAssign <- option False (lookAhead (try (idList >> assignToken >> return True)))
            if isAssign then assignment
            else do
              isInc <- option False (lookAhead (try ((incrementToken >> idToken >> return True) <|> (idToken >> incrementToken >> return True))))
@@ -108,6 +145,8 @@ stmt = do
                else
                  loop
                  <|> decision
+                 <|> addStmt
+                 <|> removeStmt
                  <|> (do
                        rt <- returnStmt
                        return (fst rt))
@@ -116,43 +155,131 @@ stmt = do
                        return (fst fc))
                  <|> printp
                  <|> input
+                 <|> status
 
 assignment :: ParsecT [Token] ProgramState IO [Token]
 assignment = do
+          (idToks, names) <- idList
+          as <- assignToken
+          (expToks, values) <- expList
+
+          if length names /= length values then
+              fail "Quantidade de variaveis diferente da quantidade de valores na atribuicao"
+          else do
+              active <- checkActive
+              if active then
+                  mapM_ (\(varName, val) -> do
+                           s <- getState
+                           case assignVar varName val s of
+                             Right s' -> putState s'
+                             Left err -> fail err)
+                        (zip names values)
+              else return ()
+              return (idToks ++ [as] ++ expToks)
+
+lvalueAssignment :: ParsecT [Token] ProgramState IO [Token]
+lvalueAssignment = do
           ida <- idToken
+          (accTokens, path) <- accessChain
           as <- assignToken
           expRes <- expression
 
           active <- checkActive
           if active then do
-              s <- getState
-              let Token _ (Id varName) = ida
-              case assignVar varName (snd expRes) s of
-                Right s' -> putState s'
-                Left err -> fail err
-          else return ()
-          return (ida : as : fst expRes)
-
-indexedAssignment :: ParsecT [Token] ProgramState IO [Token]
-indexedAssignment = do
-          ida <- idToken
-          (accTokens, indices) <- access
-          as <- assignToken
-          expRes <- expression
-
-          active <- checkActive
-          if active then do
-              s <- getState
+              s@(_, _, typeTable, _) <- getState
               let Token _ (Id varName) = ida
               let (_, _, baseVal) = var_search varName s
-              case writeIndexed baseVal indices (snd expRes) of
+              case writeAccess baseVal path (snd expRes) typeTable of
                 Right updatedVal ->
-                    case assignVar varName updatedVal s of
+                    case mutateExistingVar varName updatedVal s of
                       Right s' -> putState s'
                       Left err -> fail err
                 Left errMsg -> fail errMsg
           else return ()
           return (ida : accTokens ++ as : fst expRes)
+
+idList :: ParsecT [Token] ProgramState IO ([Token], [String])
+idList = do
+           first <- idToken
+           rest <- many (do
+                           co <- commaToken
+                           i <- idToken
+                           return (co, i))
+           let toks  = first : concat [[co, i] | (co, i) <- rest]
+           let names = [n | Token _ (Id n) <- first : map snd rest]
+           return (toks, names)
+
+expList :: ParsecT [Token] ProgramState IO ([Token], [Value])
+expList = do
+            (toks1, v1) <- expression
+            rest <- many (do
+                            co <- commaToken
+                            (toksN, vN) <- expression
+                            return (co : toksN, vN))
+            return (toks1 ++ concatMap fst rest, v1 : map snd rest)
+
+addStmt :: ParsecT [Token] ProgramState IO [Token]
+addStmt = do
+            (adTok, lp) <- try (do
+                                  t <- idToken
+                                  let Token _ (Id name) = t
+                                  if name == "add" then do
+                                      p <- leftParentesisToken
+                                      return (t, p)
+                                  else parserZero)
+            targetTok <- idToken
+            c <- commaToken
+            expRes <- expression
+            rp <- rightParentesisToken
+
+            active <- checkActive
+            if active then do
+                s <- getState
+                let Token _ (Id varName) = targetTok
+                let (_, _, val) = var_search varName s
+                case val of
+                  VList items ->
+                      case mutateExistingVar varName (VList (items ++ [snd expRes])) s of
+                        Right s' -> putState s'
+                        Left err -> fail err
+                  other -> fail ("Operacao 'add' requer uma lista; recebido " ++ show (getType other))
+            else return ()
+            return (adTok : lp : targetTok : c : fst expRes ++ [rp])
+
+removeStmt :: ParsecT [Token] ProgramState IO [Token]
+removeStmt = do
+               (rmTok, lp) <- try (do
+                                     t <- idToken
+                                     let Token _ (Id name) = t
+                                     if name == "remove" then do
+                                         p <- leftParentesisToken
+                                         return (t, p)
+                                     else parserZero)
+               targetTok <- idToken
+               c <- commaToken
+               expRes <- expression
+               rp <- rightParentesisToken
+
+               active <- checkActive
+               if active then do
+                   s <- getState
+                   let Token _ (Id varName) = targetTok
+                   let (_, _, val) = var_search varName s
+                   case (val, snd expRes) of
+                     (VList items, VInt idx)
+                         | idx < 0 || idx >= length items ->
+                             fail ("Indice fora dos limites da lista: " ++ show idx)
+                         | otherwise ->
+                             let newList = take idx items ++ drop (idx + 1) items
+                             in case mutateExistingVar varName (VList newList) s of
+                                  Right s' -> putState s'
+                                  Left err -> fail err
+                     (VList _, otherIdx) ->
+                         fail ("O indice de 'remove' deve ser inteiro; recebido " ++ show (getType otherIdx))
+                     (otherVal, _) ->
+                         fail ("Operacao 'remove' requer uma lista; recebido " ++ show (getType otherVal))
+               else return ()
+               return (rmTok : lp : targetTok : c : fst expRes ++ [rp])
 
 loop :: ParsecT [Token] ProgramState IO [Token]
 loop = do
@@ -236,6 +363,7 @@ decision = do
            let canTest = activeStart && not takenSoFar && not hasReturned
            updateState (changeActive canTest)
            expElif <- expression
+           optThen <- optionMaybe thenToken
            matched <- if canTest then
                         case snd expElif of
                           VBool vb -> do
@@ -245,7 +373,8 @@ decision = do
                       else return False
            stsElif <- stmts
            (restToks, finalTaken) <- parseElseIfs activeStart (takenSoFar || matched)
-           return (eift : fst expElif ++ stsElif ++ restToks, finalTaken))
+           let thenPart = maybe [] (:[]) optThen
+           return (eift : fst expElif ++ thenPart ++ stsElif ++ restToks, finalTaken))
         <|> return ([], takenSoFar)
 
 returnStmt :: ParsecT [Token] ProgramState IO ([Token], Value)
@@ -271,14 +400,16 @@ printp = do
             if active then do
                 let (_, v) = expRes
                 case v of
-                    VInt a    -> liftIO (Prelude.print a)
-                    VFloat a  -> liftIO (Prelude.print a)
-                    VChar a   -> liftIO (Prelude.print a)
-                    VBool a   -> liftIO (Prelude.print a)
-                    VString a -> liftIO (Prelude.print a)
-                    VList a   -> liftIO (Prelude.print a)
-                    VRef k    -> liftIO (Prelude.print k)
-                    Unit      -> liftIO (Prelude.print ())
+                    VInt a      -> liftIO (Prelude.print a)
+                    VFloat a    -> liftIO (Prelude.print a)
+                    VChar a     -> liftIO (Prelude.print a)
+                    VBool a     -> liftIO (Prelude.print a)
+                    VString a   -> liftIO (Prelude.print a)
+                    VNull       -> liftIO (Prelude.putStrLn "null")
+                    VList a     -> liftIO (Prelude.print a)
+                    recVal@(VRecord _ _) -> liftIO (Prelude.putStrLn (formatValue recVal))
+                    VRef k      -> liftIO (Prelude.print k)
+                    Unit        -> liftIO (Prelude.print ())
             else return ()
             return (pt : fst expRes)
 
@@ -300,9 +431,9 @@ input = do
               parsedVal <- case typeT of
                 "int"    -> parseRead "int" rawStr VInt
                 "float"  -> parseRead "float" rawStr VFloat
-                "char"   -> parseRead "char" rawStr VChar
+                "char"   -> parseChar rawStr
                 "string" -> return (VString rawStr)
-                "bool"   -> parseRead "bool" rawStr VBool
+                "bool"   -> parseBool rawStr
                 _        -> fail ("Tipo invalido em input: " ++ typeT)
               s <- getState
               case assignVar varName parsedVal s of
@@ -315,6 +446,28 @@ input = do
         case reads str of
           [(val, "")] -> return (ctor val)
           _           -> fail ("Entrada invalida para o tipo " ++ tLabel ++ ": " ++ str)
+
+    parseBool "true"  = return (VBool True)
+    parseBool "false" = return (VBool False)
+    parseBool "True"  = return (VBool True)
+    parseBool "False" = return (VBool False)
+    parseBool str     = fail ("Entrada invalida para o tipo bool: " ++ str)
+
+    parseChar [c] = return (VChar c)
+    parseChar str =
+        case reads str of
+          [(c, "")] -> return (VChar c)
+          _         -> fail ("Entrada invalida para o tipo char: " ++ str)
+
+status :: ParsecT [Token] ProgramState IO [Token]
+status = do
+           stTok <- statusToken
+           active <- checkActive
+           if active then do
+               s <- getState
+               liftIO (print s)
+           else return ()
+           return [stTok]
 
 increment :: ParsecT [Token] ProgramState IO ([Token], Value)
 increment = (do
@@ -594,48 +747,121 @@ termEnd = do
                 isDec <- option False (lookAhead (try ((decrementToken >> idToken >> return True) <|> (idToken >> decrementToken >> return True))))
                 if isDec then decrement
                 else do
-                  isCall <- option False (lookAhead (try (idToken >> leftParentesisToken >> return True)))
-                  if isCall then functionCall
+                  isSize <- option False (lookAhead (try (do
+                                                             t <- idToken
+                                                             let Token _ (Id n) = t
+                                                             if n == "size" then leftParentesisToken >> return True else parserZero)))
+                  if isSize then sizeExp
                   else do
-                    isAccess <- option False (lookAhead (try (idToken >> leftBracketToken >> return True)))
-                    if isAccess then containerAccess
-                    else
-                      (do
-                          idTok <- idToken
-                          active <- checkActive
-                          if active then do
-                              s <- getState
-                              let Token _ (Id varName) = idTok
-                              let (_, _, v) = var_search varName s
-                              return ([idTok], v)
-                          else return ([idTok], Unit)
-                      )
-                      <|>
-                      (do
-                          lp <- leftParentesisToken
-                          exp1 <- expression
-                          rp <- rightParentesisToken
-                          return (lp : fst exp1 ++ [rp], snd exp1)
-                      )
-                      <|>
-                      literalExp
-                      <|>
-                      (do
-                          op <- minusToken
-                          exp1 <- termEnd
-                          active <- checkActive
-                          if active then
-                            case snd exp1 of
-                              VInt i   -> return (op : fst exp1, VInt (-i))
-                              VFloat f -> return (op : fst exp1, VFloat (-f))
-                              other    -> fail ("Operador unario '-' invalido para o tipo " ++ show (getType other))
-                          else return (op : fst exp1, Unit)
-                      )
-                      <|>
-                      (do
-                          _ <- refToken
-                          fail "Operador de referencia '&' nao pode ser avaliado como expressao (R-value)"
-                      )
+                    mCallName <- optionMaybe (lookAhead (try (do
+                                                                t <- idToken
+                                                                _ <- leftParentesisToken
+                                                                let Token _ (Id n) = t
+                                                                return n)))
+                    case mCallName of
+                      Just targetName -> do
+                          (_, _, typeTable, _) <- getState
+                          if typeNameExists targetName typeTable then
+                              recordConstructor
+                          else
+                              functionCall
+                      Nothing -> do
+                        isAccess <- option False (lookAhead (try (idToken >> (leftBracketToken <|> dotToken) >> return True)))
+                        if isAccess then containerAccess
+                        else
+                          (do
+                              idTok <- idToken
+                              active <- checkActive
+                              if active then do
+                                  s <- getState
+                                  let Token _ (Id varName) = idTok
+                                  let (_, _, v) = var_search varName s
+                                  return ([idTok], v)
+                              else return ([idTok], Unit)
+                          )
+                          <|>
+                          (do
+                              lp <- leftParentesisToken
+                              exp1 <- expression
+                              rp <- rightParentesisToken
+                              return (lp : fst exp1 ++ [rp], snd exp1)
+                          )
+                          <|>
+                          literalExp
+                          <|>
+                          (do
+                              op <- minusToken
+                              exp1 <- termEnd
+                              active <- checkActive
+                              if active then
+                                case snd exp1 of
+                                  VInt i   -> return (op : fst exp1, VInt (-i))
+                                  VFloat f -> return (op : fst exp1, VFloat (-f))
+                                  other    -> fail ("Operador unario '-' invalido para o tipo " ++ show (getType other))
+                              else return (op : fst exp1, Unit)
+                          )
+                          <|>
+                          (do
+                              _ <- refToken
+                              fail "Operador de referencia '&' nao pode ser avaliado como expressao (R-value)"
+                          )
+
+sizeExp :: ParsecT [Token] ProgramState IO ([Token], Value)
+sizeExp = do
+            idTok <- idToken
+            lp <- leftParentesisToken
+            expRes <- expression
+            rp <- rightParentesisToken
+            active <- checkActive
+            let toks = idTok : lp : fst expRes ++ [rp]
+            if active then
+                case snd expRes of
+                  VList items -> return (toks, VInt (length items))
+                  VString str -> return (toks, VInt (length str))
+                  other       -> fail ("Operacao 'size' requer lista ou string; recebido " ++ show (getType other))
+            else
+                return (toks, Unit)
+
+recordConstructor :: ParsecT [Token] ProgramState IO ([Token], Value)
+recordConstructor = do
+    typeTokenId <- idToken
+    let Token _ (Id typeName) = typeTokenId
+    lp <- leftParentesisToken
+    fields <- constructorFields
+    rp <- rightParentesisToken
+    active <- checkActive
+    value <- if not active
+        then return Unit
+        else do
+            (_, _, typeTable, _) <- getState
+            case record_create typeName
+                    [(name, fieldValue) | (_, name, fieldValue) <- fields]
+                    typeTable of
+                Left message -> fail message
+                Right result -> return result
+    let fieldTokens = concatMap (\(tokens, _, _) -> tokens) fields
+    return (typeTokenId : lp : fieldTokens ++ [rp], value)
+
+constructorFields :: ParsecT [Token] ProgramState IO [([Token], String, Value)]
+constructorFields = do
+    first <- optionMaybe constructorField
+    case first of
+        Nothing -> return []
+        Just field -> do
+            rest <- many (do
+                comma <- commaToken
+                next <- constructorField
+                return (comma, next))
+            return (field : [ (comma : tokens, name, value)
+                            | (comma, (tokens, name, value)) <- rest ])
+
+constructorField :: ParsecT [Token] ProgramState IO ([Token], String, Value)
+constructorField = do
+    nameToken <- idToken
+    assign <- assignToken
+    value <- expression
+    let Token _ (Id name) = nameToken
+    return (nameToken : assign : fst value, name, snd value)
 
 typeCast :: ParsecT [Token] ProgramState IO ([Token], Value)
 typeCast = do
@@ -679,6 +905,10 @@ typeCast = do
 
 literalExp :: ParsecT [Token] ProgramState IO ([Token], Value)
 literalExp =
+              (do
+                nt <- nullToken
+                return ([nt], VNull))
+              <|>
               (do
                 it <- intToken
                 let Token _ (Int v) = it
@@ -757,6 +987,7 @@ singleCallArg = (try (do
                    rt <- refToken
                    idTok <- idToken
                    notFollowedBy (leftBracketToken
+                                  <|> dotToken
                                   <|> leftParentesisToken
                                   <|> plusToken
                                   <|> minusToken
@@ -797,7 +1028,7 @@ resolveCallBindings _ _ _ =
 
 invokeFunction :: String -> [CallArg] -> ParsecT [Token] ProgramState IO Value
 invokeFunction funcName args = do
-    s@(callerVt, _, callerActive) <- getState
+    s@(callerVt, _, _, callerActive) <- getState
     let (_, params, bodyTokens) = func_search funcName s
     if length params /= length args then
         fail ("Numero incorreto de argumentos na chamada de '" ++ funcName ++ "'")
@@ -822,50 +1053,74 @@ invokeFunction funcName args = do
 containerAccess :: ParsecT [Token] ProgramState IO ([Token], Value)
 containerAccess = do
                     idTok <- idToken
-                    (accTokens, indices) <- access
+                    (accTokens, path) <- accessChain
                     active <- checkActive
                     if active then do
                         s <- getState
                         let Token _ (Id varName) = idTok
                         let (_, _, baseVal) = var_search varName s
-                        case readIndexed baseVal indices of
+                        case readAccess baseVal path of
                           Right val   -> return (idTok : accTokens, val)
                           Left errMsg -> fail errMsg
                     else
                         return (idTok : accTokens, Unit)
 
-access :: ParsecT [Token] ProgramState IO ([Token], [Value])
-access = do
-          first <- singleIndex
-          rest <- many singleIndex
-          return (fst first ++ concatMap fst rest, snd first : map snd rest)
+accessChain :: ParsecT [Token] ProgramState IO ([Token], [Access])
+accessChain = do
+                first <- singleAccess
+                rest <- many singleAccess
+                return (fst first ++ concatMap fst rest, snd first : map snd rest)
   where
-    singleIndex = do
-        lb <- leftBracketToken
-        expRes <- expression
-        rb <- rightBracketToken
-        return (lb : fst expRes ++ [rb], snd expRes)
+    singleAccess =
+        (do
+           lb <- leftBracketToken
+           expRes <- expression
+           rb <- rightBracketToken
+           return (lb : fst expRes ++ [rb], IndexAccess (snd expRes)))
+        <|>
+        (do
+           dot <- dotToken
+           fieldTok <- idToken
+           let Token _ (Id fName) = fieldTok
+           return ([dot, fieldTok], FieldAccess fName))
 
-readIndexed :: Value -> [Value] -> Either String Value
-readIndexed v [] = Right v
-readIndexed (VList xs) (VInt i : rest)
-    | i >= 0 && i < length xs = readIndexed (xs !! i) rest
+readAccess :: Value -> [Access] -> Either String Value
+readAccess v [] = Right v
+readAccess (VList xs) (IndexAccess (VInt i) : rest)
+    | i >= 0 && i < length xs = readAccess (xs !! i) rest
     | otherwise               = Left ("Indice fora dos limites da lista: " ++ show i)
-readIndexed (VString str) [VInt i]
+readAccess (VString str) [IndexAccess (VInt i)]
     | i >= 0 && i < length str = Right (VChar (str !! i))
     | otherwise                = Left ("Indice fora dos limites da string: " ++ show i)
-readIndexed _ _ = Left "Operacao de indexacao invalida para o tipo ou indice informado"
+readAccess recVal@(VRecord _ _) (FieldAccess fieldName : rest) = do
+    nextVal <- record_get recVal fieldName
+    readAccess nextVal rest
+readAccess VNull (FieldAccess fieldName : _) =
+    Left ("Tentativa de acessar o campo '" ++ fieldName ++ "' em um valor null")
+readAccess _ (IndexAccess _ : _) =
+    Left "Operacao de indexacao invalida para o tipo ou indice informado"
+readAccess other (FieldAccess _ : _) =
+    Left ("Acesso por ponto exige um registro; recebido " ++ show (getType other))
 
-writeIndexed :: Value -> [Value] -> Value -> Either String Value
-writeIndexed _ [] newVal = Right newVal
-writeIndexed (VList xs) (VInt i : rest) newVal
+writeAccess :: Value -> [Access] -> Value -> TypeTable -> Either String Value
+writeAccess _ [] newVal _ = Right newVal
+writeAccess (VList xs) (IndexAccess (VInt i) : rest) newVal tt
     | i >= 0 && i < length xs = do
-        updatedElem <- writeIndexed (xs !! i) rest newVal
+        updatedElem <- writeAccess (xs !! i) rest newVal tt
         case splitAt i xs of
           (before, _:after) -> Right (VList (before ++ updatedElem : after))
           _                 -> Left ("Indice fora dos limites da lista: " ++ show i)
     | otherwise = Left ("Indice fora dos limites da lista: " ++ show i)
-writeIndexed _ _ _ = Left "Atribuicao indexada requer uma lista e indices inteiros"
+writeAccess (VList _) (IndexAccess _ : _) _ _ =
+    Left "O indice da lista deve ser um inteiro"
+writeAccess recVal@(VRecord _ _) (FieldAccess fieldName : rest) newVal tt = do
+    currentFieldVal <- record_get recVal fieldName
+    updatedFieldVal <- writeAccess currentFieldVal rest newVal tt
+    record_update_checked recVal fieldName updatedFieldVal tt
+writeAccess _ (IndexAccess _ : _) _ _ =
+    Left "Atribuicao indexada requer uma lista"
+writeAccess other (FieldAccess _ : _) _ _ =
+    Left ("Atribuicao de campo exige um registro; recebido " ++ show (getType other))
 
 checkActive :: ParsecT [Token] ProgramState IO Bool
 checkActive = do
