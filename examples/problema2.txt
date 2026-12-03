@@ -1,6 +1,9 @@
 func main()
     n = 0
     cont1, cont2, cont3, cont4 = 0, 0, 0, 0
+    
+    print "Digite numeros dentro dos seguintes intervalos: [0,25], [25,50], [51,75] e [76, 100]"
+    print "Digite um numero negativo para encerrar"
 
     input(n, int)
 
@@ -18,8 +21,12 @@ func main()
             cont4 = cont4 + 1
 
         input(n, int)
-
+    
+    print "Quantidade de elementos no intervalo [0,25]:"
     print cont1
+    print "Quantidade de elementos no intervalo [26,50]:"
     print cont2
+    print "Quantidade de elementos no intervalo [51,75]:"
     print cont3
+    print "Quantidade de elementos no intervalo [76,100]:"
     print cont4

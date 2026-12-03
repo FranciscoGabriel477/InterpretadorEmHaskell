@@ -1,5 +1,4 @@
 func main()
-    j= (3<5) and false
-    i= 2
-    if 3 >= 2 then
-        k=5
+    x = 10
+    y = 20
+    status
