@@ -8,16 +8,13 @@ import System.IO
 
 $digit = 0-9
 $alpha = [a-zA-Z]
-$char  = [\32-\126]
 
 tokens :-
 
   $white+                                ;
   "##".*                                 ;
   func                                   { \p s -> Token p Func}
-  var                                    { \p s -> Token p Var}
   "&"                                    { \p s -> Token p Ref}
-  :                                      { \p s -> Token p Colon}
   ","                                    { \p s -> Token p Comma}
   ";"                                    { \p s -> Token p SemiColon}
   "("                                    { \p s -> Token p LeftParentesis}
@@ -61,8 +58,8 @@ tokens :-
   $digit+                                { \p s -> Token p (Int (read s))}
   $digit+ "." $digit+                    { \p s -> Token p (Float (read s))}
   $alpha [$alpha $digit \_ \']*          { \p s -> Token p (Id s)}
-  \' ($char # \') \'                     { \p s -> Token p (Char (s !! 1))}
-  \" ($char # \")* \"                    { \p s -> Token p (String (init (tail s)))}
+  \' [^'\n] \'                           { \p s -> Token p (Char (s !! 1))}
+  \" [^\"\n]* \"                         { \p s -> Token p (String (drop 1 (take (length s - 1) s)))}
 
 {
 
@@ -72,9 +69,7 @@ data Token =
 
 data TokenClass =
   Func |
-  Var |
   Ref |
-  Colon |
   SemiColon |
   Comma |
   While |

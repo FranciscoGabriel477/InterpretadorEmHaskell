@@ -23,9 +23,6 @@ semiColonToken = tokenPrim show update_pos (genGetToken SemiColon)
 commaToken :: ParsecT [Token] st IO Token
 commaToken = tokenPrim show update_pos (genGetToken Comma)
 
-colonToken :: ParsecT [Token] st IO Token
-colonToken = tokenPrim show update_pos (genGetToken Colon)
-
 leftParentesisToken :: ParsecT [Token] st IO Token
 leftParentesisToken = tokenPrim show update_pos (genGetToken LeftParentesis)
 

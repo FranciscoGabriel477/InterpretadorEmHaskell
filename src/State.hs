@@ -21,31 +21,7 @@ data Value = Unit
            | VString String
            | VList [Value]
            | VRef VarKey
-           deriving (Show)
-
-instance Eq Value where
-    (==) :: Value -> Value -> Bool
-    (==) (VInt i1) (VInt i2)       = i1 Prelude.== i2
-    (==) (VFloat f1) (VFloat f2)   = f1 Prelude.== f2
-    (==) (VInt i1) (VFloat f2)     = fromIntegral i1 Prelude.== f2
-    (==) (VFloat f1) (VInt i2)     = f1 Prelude.== fromIntegral i2
-    (==) (VBool b1) (VBool b2)     = b1 Prelude.== b2
-    (==) (VChar c1) (VChar c2)     = c1 Prelude.== c2
-    (==) (VString s1) (VString s2) = s1 Prelude.== s2
-    (==) (VList l1) (VList l2)     = l1 Prelude.== l2
-    (==) (VRef k1) (VRef k2)       = k1 Prelude.== k2
-    (==) Unit Unit                 = True
-    (==) _ _                       = False
-
-instance Ord Value where
-    (<=) :: Value -> Value -> Bool
-    (<=) (VInt i1) (VInt i2)       = i1 Prelude.<= i2
-    (<=) (VFloat f1) (VFloat f2)   = f1 Prelude.<= f2
-    (<=) (VInt i1) (VFloat f2)     = fromIntegral i1 Prelude.<= f2
-    (<=) (VFloat f1) (VInt i2)     = f1 Prelude.<= fromIntegral i2
-    (<=) (VChar c1) (VChar c2)     = c1 Prelude.<= c2
-    (<=) (VString s1) (VString s2) = s1 Prelude.<= s2
-    (<=) _ _                       = False
+           deriving (Eq, Show)
 
 data Type = UnitType
           | IntType
@@ -90,13 +66,32 @@ getType (VList _)   = ListType
 getType Unit        = UnitType
 getType (VRef _)    = error "Descritor interno VRef nao possui tipo primitivo proprio"
 
+coerceForTarget :: Type -> Value -> Either String Value
+coerceForTarget targetType val
+    | targetType == actualType = Right val
+    | targetType == FloatType, VInt i <- val = Right (VFloat (fromIntegral i))
+    | otherwise =
+        Left ("Erro de tipo: esperado " ++ show targetType ++ ", recebido " ++ show actualType)
+  where
+    actualType = getType val
+
 calcOr :: [Value] -> Value
 calcOr [] = VBool False
-calcOr (x:xs) = let VBool b1 = x; VBool b2 = calcOr xs in VBool (b1 || b2)
+calcOr (VBool b1 : xs) =
+    case calcOr xs of
+      VBool b2 -> VBool (b1 || b2)
+      other    -> error ("Operacao 'or' invalida para o tipo " ++ show (getType other))
+calcOr (other : _) =
+    error ("Operacao 'or' requer operandos booleanos; recebido " ++ show (getType other))
 
 calcAnd :: [Value] -> Value
 calcAnd [] = VBool True
-calcAnd (x:xs) = let VBool b1 = x; VBool b2 = calcAnd xs in VBool (b1 && b2)
+calcAnd (VBool b1 : xs) =
+    case calcAnd xs of
+      VBool b2 -> VBool (b1 && b2)
+      other    -> error ("Operacao 'and' invalida para o tipo " ++ show (getType other))
+calcAnd (other : _) =
+    error ("Operacao 'and' requer operandos booleanos; recebido " ++ show (getType other))
 
 calcSum :: [Value] -> Value
 calcSum = foldl1 addVal
@@ -105,7 +100,8 @@ calcSum = foldl1 addVal
     addVal (VFloat r1) (VFloat r2) = VFloat (r1 + r2)
     addVal (VInt r1) (VFloat r2)   = VFloat (fromIntegral r1 + r2)
     addVal (VFloat r1) (VInt r2)   = VFloat (r1 + fromIntegral r2)
-    addVal _ _                     = error "Operacao '+' invalida para os tipos informados"
+    addVal v1 v2 =
+        error ("Operacao '+' invalida entre " ++ show (getType v1) ++ " e " ++ show (getType v2))
 
 calcMinus :: [Value] -> Value
 calcMinus = foldl1 subVal
@@ -114,7 +110,8 @@ calcMinus = foldl1 subVal
     subVal (VFloat r1) (VFloat r2) = VFloat (r1 - r2)
     subVal (VInt r1) (VFloat r2)   = VFloat (fromIntegral r1 - r2)
     subVal (VFloat r1) (VInt r2)   = VFloat (r1 - fromIntegral r2)
-    subVal _ _                     = error "Operacao '-' invalida para os tipos informados"
+    subVal v1 v2 =
+        error ("Operacao '-' invalida entre " ++ show (getType v1) ++ " e " ++ show (getType v2))
 
 calcProd :: [Value] -> Value
 calcProd = foldl1 mulVal
@@ -123,34 +120,69 @@ calcProd = foldl1 mulVal
     mulVal (VFloat r1) (VFloat r2) = VFloat (r1 * r2)
     mulVal (VInt r1) (VFloat r2)   = VFloat (fromIntegral r1 * r2)
     mulVal (VFloat r1) (VInt r2)   = VFloat (r1 * fromIntegral r2)
-    mulVal _ _                     = error "Operacao '*' invalida para os tipos informados"
+    mulVal v1 v2 =
+        error ("Operacao '*' invalida entre " ++ show (getType v1) ++ " e " ++ show (getType v2))
 
 calcDiv :: [Value] -> Value
 calcDiv = foldl1 divVal
   where
+    divVal _ (VInt 0)              = error "Divisao por zero"
+    divVal _ (VFloat 0.0)          = error "Divisao por zero"
     divVal (VInt r1) (VInt r2)     = VFloat (fromIntegral r1 / fromIntegral r2)
     divVal (VFloat r1) (VFloat r2) = VFloat (r1 / r2)
     divVal (VInt r1) (VFloat r2)   = VFloat (fromIntegral r1 / r2)
     divVal (VFloat r1) (VInt r2)   = VFloat (r1 / fromIntegral r2)
-    divVal _ _                     = error "Operacao '/' invalida para os tipos informados"
+    divVal v1 v2 =
+        error ("Operacao '/' invalida entre " ++ show (getType v1) ++ " e " ++ show (getType v2))
 
 calcRem :: [Value] -> Value
 calcRem = foldl1 remVal
   where
-    remVal (VInt r1) (VInt r2)     = VInt (mod r1 r2)
-    remVal (VFloat r1) (VInt r2)   = VInt (mod (round r1) r2)
-    remVal (VInt r1) (VFloat r2)   = VInt (mod r1 (round r2))
-    remVal (VFloat r1) (VFloat r2) = VInt (mod (round r1) (round r2))
-    remVal _ _                     = error "Operacao '%' invalida para os tipos informados"
+    remVal _ (VInt 0)          = error "Modulo por zero"
+    remVal (VInt r1) (VInt r2) = VInt (mod r1 r2)
+    remVal v1 v2 =
+        error ("Operacao '%' requer operandos inteiros; recebido " ++ show (getType v1) ++ " e " ++ show (getType v2))
 
 calcExp :: [Value] -> Value
 calcExp = foldr1 expVal
   where
     expVal (VInt r1) (VInt r2)     = VInt (r1 ^ r2)
     expVal (VFloat r1) (VInt r2)   = VFloat (r1 ^ r2)
-    expVal (VInt r1) (VFloat r2)   = VInt (r1 ^ round r2)
-    expVal (VFloat r1) (VFloat r2) = VFloat (r1 ^ round r2)
-    expVal _ _                     = error "Operacao '^' invalida para os tipos informados"
+    expVal (VInt r1) (VFloat r2)   = VFloat (fromIntegral r1 ** r2)
+    expVal (VFloat r1) (VFloat r2) = VFloat (r1 ** r2)
+    expVal v1 v2 =
+        error ("Operacao '^' invalida entre " ++ show (getType v1) ++ " e " ++ show (getType v2))
+
+compareValues :: String -> Value -> Value -> Either String Ordering
+compareValues _ (VInt a) (VInt b)       = Right (compare a b)
+compareValues _ (VFloat a) (VFloat b)   = Right (compare a b)
+compareValues _ (VInt a) (VFloat b)     = Right (compare (fromIntegral a) b)
+compareValues _ (VFloat a) (VInt b)     = Right (compare a (fromIntegral b))
+compareValues _ (VChar a) (VChar b)     = Right (compare a b)
+compareValues _ (VString a) (VString b) = Right (compare a b)
+compareValues op v1 v2 =
+    Left ("Operacao relacional '" ++ op ++ "' invalida entre tipos incompativeis: "
+          ++ show (getType v1) ++ " e " ++ show (getType v2))
+
+equalValues :: Value -> Value -> Either String Bool
+equalValues (VInt a) (VInt b)       = Right (a == b)
+equalValues (VFloat a) (VFloat b)   = Right (a == b)
+equalValues (VInt a) (VFloat b)     = Right (fromIntegral a == b)
+equalValues (VFloat a) (VInt b)     = Right (a == fromIntegral b)
+equalValues (VBool a) (VBool b)     = Right (a == b)
+equalValues (VChar a) (VChar b)     = Right (a == b)
+equalValues (VString a) (VString b) = Right (a == b)
+equalValues (VList l1) (VList l2)   = equalLists l1 l2
+  where
+    equalLists [] []         = Right True
+    equalLists (x:xs) (y:ys) = do
+        eqHead <- equalValues x y
+        if eqHead then equalLists xs ys else Right False
+    equalLists _ _           = Right False
+equalValues Unit Unit               = Right True
+equalValues v1 v2 =
+    Left ("Operacao '==' invalida entre tipos incompativeis: "
+          ++ show (getType v1) ++ " e " ++ show (getType v2))
 
 splitFrames :: VarTable -> [(Int, Scope, [VarEntry])]
 splitFrames [] = [(0, GlobalScope, [])]
@@ -159,21 +191,31 @@ splitFrames vt =
     in case rest of
          [] -> [(0, GlobalScope, topEntries)]
          ((_, _, VString scopeName) : below) ->
-             let lowerFrames            = splitFrames below
-                 (prevDepth, _, _)      = head lowerFrames
+             let lowerFrames = splitFrames below
+                 prevDepth   = case lowerFrames of
+                                 ((d, _, _):_) -> d
+                                 []            -> 0
              in (prevDepth + 1, LocalScope scopeName, topEntries) : lowerFrames
          (_ : below) ->
-             let lowerFrames            = splitFrames below
-                 (prevDepth, _, _)      = head lowerFrames
+             let lowerFrames = splitFrames below
+                 prevDepth   = case lowerFrames of
+                                 ((d, _, _):_) -> d
+                                 []            -> 0
              in (prevDepth + 1, LocalScope "", topEntries) : lowerFrames
 
 rebuildVarTable :: [(Int, Scope, [VarEntry])] -> VarTable
-rebuildVarTable []                           = []
-rebuildVarTable [(_, _, entries)]            = entries
+rebuildVarTable []                              = []
+rebuildVarTable [(_, _, entries)]               = entries
 rebuildVarTable ((_, LocalScope s, entries):xs) =
     entries ++ (frameMarker, UnitType, VString s) : rebuildVarTable xs
-rebuildVarTable ((_, GlobalScope, entries):xs) =
+rebuildVarTable ((_, GlobalScope, entries):xs)  =
     entries ++ (frameMarker, UnitType, Unit) : rebuildVarTable xs
+
+currentFrameDepth :: ProgramState -> Int
+currentFrameDepth (vt, _, _) =
+    case splitFrames vt of
+      ((d, _, _):_) -> d
+      []            -> 0
 
 lookupEntry :: String -> [VarEntry] -> Maybe VarEntry
 lookupEntry _ [] = Nothing
@@ -199,21 +241,21 @@ replaceFrame targetDepth targetScope newEntries ((d, sc, entries):xs)
     | targetDepth == d && targetScope == sc = (d, sc, newEntries) : xs
     | otherwise                             = (d, sc, entries) : replaceFrame targetDepth targetScope newEntries xs
 
-resolveVarKey :: String -> VarTable -> (VarKey, Type)
+resolveVarKey :: String -> VarTable -> Either String (VarKey, Type)
 resolveVarKey name vt =
     let frames = splitFrames vt
     in case frames of
-         [] -> error "Pilha de execucao vazia"
+         [] -> Left "Pilha de execucao vazia"
          ((topDepth, topScope, topEntries):_) ->
              case lookupEntry name topEntries of
-               Just (_, t, VRef targetKey) -> (targetKey, t)
-               Just (_, t, _)              -> (VarKey name topScope activeStackId topDepth, t)
+               Just (_, t, VRef targetKey) -> Right (targetKey, t)
+               Just (_, t, _)              -> Right (VarKey name topScope activeStackId topDepth, t)
                Nothing ->
                    let (baseDepth, baseScope, baseEntries) = last frames
                    in case lookupEntry name baseEntries of
-                        Just (_, t, VRef targetKey) -> (targetKey, t)
-                        Just (_, t, _)              -> (VarKey name baseScope activeStackId baseDepth, t)
-                        Nothing                     -> error ("Variavel nao declarada: " ++ name)
+                        Just (_, t, VRef targetKey) -> Right (targetKey, t)
+                        Just (_, t, _)              -> Right (VarKey name baseScope activeStackId baseDepth, t)
+                        Nothing                     -> Left ("Variavel nao declarada: " ++ name)
 
 lookupByKey :: VarKey -> VarTable -> (Type, Value)
 lookupByKey key vt
@@ -231,24 +273,27 @@ lookupByKey key vt
              Nothing ->
                  error ("Quadro de ativacao inexistente na profundidade " ++ show (keyFrameDepth key))
 
-updateByKey :: VarKey -> Type -> Value -> VarTable -> VarTable
-updateByKey key t v vt
+updateByKey :: VarKey -> Value -> VarTable -> Either String VarTable
+updateByKey key newVal vt
     | keyStackId key /= activeStackId =
-        error ("Pilha de execucao inexistente: " ++ show (keyStackId key))
+        Left ("Pilha de execucao inexistente: " ++ show (keyStackId key))
     | otherwise =
+        newVal `seq`
         let frames = splitFrames vt
         in case findFrame (keyFrameDepth key) (keyScope key) frames of
              Just entries ->
                  case lookupEntry (keyVarName key) entries of
-                   Just (_, _, VRef nextKey) -> updateByKey nextKey t v vt
-                   Just _ ->
-                       let updatedFrames = replaceFrame (keyFrameDepth key) (keyScope key)
-                                             (upsertEntry (keyVarName key, t, v) entries) frames
-                       in rebuildVarTable updatedFrames
+                   Just (_, _, VRef nextKey) -> updateByKey nextKey newVal vt
+                   Just (_, targetType, _) -> do
+                       coercedVal <- coerceForTarget targetType newVal
+                       coercedVal `seq`
+                           let updatedFrames = replaceFrame (keyFrameDepth key) (keyScope key)
+                                                 (upsertEntry (keyVarName key, targetType, coercedVal) entries) frames
+                           in Right (rebuildVarTable updatedFrames)
                    Nothing ->
-                       error ("Variavel '" ++ keyVarName key ++ "' nao encontrada para atribuicao por referencia")
+                       Left ("Variavel '" ++ keyVarName key ++ "' nao encontrada para atribuicao por referencia")
              Nothing ->
-                 error ("Quadro de ativacao inexistente na profundidade " ++ show (keyFrameDepth key))
+                 Left ("Quadro de ativacao inexistente na profundidade " ++ show (keyFrameDepth key))
 
 var_search :: String -> ProgramState -> (String, Type, Value)
 var_search name (vt, _, _) =
@@ -270,18 +315,30 @@ var_search name (vt, _, _) =
                         Just (_, t, v) -> (name, t, v)
                         Nothing        -> error ("Variavel nao declarada: " ++ name)
 
-variable_insert :: (String, Type, Value) -> ProgramState -> ProgramState
-variable_insert (name, t, v) (vt, ft, act) =
-    let frames@((topDepth, topScope, topEntries):rest) = splitFrames vt
+assignVar :: String -> Value -> ProgramState -> Either String ProgramState
+assignVar name v (vt, ft, act) =
+    v `seq`
+    let ((topDepth, topScope, topEntries):rest) = splitFrames vt
     in case lookupEntry name topEntries of
-         Just (_, _, VRef targetKey) ->
-             (updateByKey targetKey t v vt, ft, act)
-         Just _ ->
-             let updatedFrames = (topDepth, topScope, upsertEntry (name, t, v) topEntries) : rest
-             in (rebuildVarTable updatedFrames, ft, act)
+         Just (_, _, VRef targetKey) -> do
+             newVt <- updateByKey targetKey v vt
+             Right (newVt, ft, act)
+         Just (_, existingType, _) -> do
+             coercedVal <- coerceForTarget existingType v
+             coercedVal `seq`
+                 let updatedFrames = (topDepth, topScope, upsertEntry (name, existingType, coercedVal) topEntries) : rest
+                 in Right (rebuildVarTable updatedFrames, ft, act)
          Nothing ->
-             let updatedFrames = (topDepth, topScope, upsertEntry (name, t, v) topEntries) : rest
-             in (rebuildVarTable updatedFrames, ft, act)
+             let inferredType = getType v
+             in inferredType `seq`
+                let updatedFrames = (topDepth, topScope, upsertEntry (name, inferredType, v) topEntries) : rest
+                in Right (rebuildVarTable updatedFrames, ft, act)
+
+variable_insert :: (String, Type, Value) -> ProgramState -> ProgramState
+variable_insert (name, _, v) s =
+    case assignVar name v s of
+      Right s'  -> s'
+      Left err  -> error err
 
 variable_update :: (String, Type, Value) -> ProgramState -> ProgramState
 variable_update = variable_insert
@@ -303,7 +360,7 @@ popFrame (vt, ft, act) =
          []        -> ([], ft, act)
 
 setReturnVal :: Value -> ProgramState -> ProgramState
-setReturnVal val = bindLocalEntry (returnMarker, getType val, val)
+setReturnVal val = val `seq` bindLocalEntry (returnMarker, getType val, val)
 
 getReturnVal :: ProgramState -> Maybe Value
 getReturnVal (vt, _, _) =
@@ -312,13 +369,11 @@ getReturnVal (vt, _, _) =
          Just (_, _, v) -> Just v
          Nothing        -> Nothing
 
-func_insert :: FuncEntry -> ProgramState -> ProgramState
-func_insert entry (vt, ft, act) = (vt, upsertFunc entry ft, act)
-  where
-    upsertFunc e [] = [e]
-    upsertFunc e@(n1, _, _) (h@(n2, _, _):xs)
-        | n1 == n2  = e : xs
-        | otherwise = h : upsertFunc e xs
+func_insert_checked :: FuncEntry -> ProgramState -> Either String ProgramState
+func_insert_checked entry@(fName, _, _) (vt, ft, act) =
+    case lookupFunc fName ft of
+      Just _  -> Left ("Erro semantico: subprograma '" ++ fName ++ "' ja declarado")
+      Nothing -> Right (vt, ft ++ [entry], act)
 
 func_search :: String -> ProgramState -> FuncEntry
 func_search fName (_, ft, _) =
