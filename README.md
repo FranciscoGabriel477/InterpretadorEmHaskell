@@ -83,13 +83,4 @@ func main()
     status
 ```
 
-São apresentadas as seguintes informações:
-
-- Tabela de símbolos;
-- Tabela de funções;
-- Pilha de execução e contador de chamadas;
-- Indicador de execução;
-- Nível de indentação;
-- Tabela de tipos definidos pelo usuário.
-
 Esse comando auxilia na depuração e na compreensão do funcionamento interno do interpretador.
