@@ -36,6 +36,7 @@ instance Ord Value where
     (<=) (VFloat f1) (VInt i2) = f1 Prelude.<= fromIntegral i2
     (<=) (VChar c1) (VChar c2) = c1 Prelude.<= c2
     (<=) (VString s1) (VString s2) = s1 Prelude.<= s2
+    (<=) _ _ = error "Tipos incompativeis na comparacao"
 
 data Type =  UnitType
             | NullType
@@ -86,7 +87,6 @@ type_search _ [] = Nothing
 type_search name ((n, fields):rest)
     | name == n = Just fields
     | otherwise = type_search name rest
-
 
 -- Verifica se um valor corresponde ao tipo declarado
 
@@ -176,22 +176,28 @@ record_update _ _ _ =
     Left "A variavel nao e um registro"
 
 
+incompatible :: String -> Value -> Value -> a
+incompatible op v1 v2 =
+    error ("Tipos incompativeis em " ++ op ++ ": " ++
+           show (getType v1) ++ " e " ++
+           show (getType v2))
+
 -- Funções para cálculo de expressões
 
 calcOr :: [Value] -> Value
 calcOr [] = VBool False
 calcOr (x:xs) =
-    let VBool b1 = x
-        VBool b2 = calcOr xs
-    in VBool (b1 || b2)
+    case (x, calcOr xs) of
+        (VBool b1, VBool b2) -> VBool (b1 || b2)
+        _ -> error "Operador or exige valores booleanos"
 
 
 calcAnd :: [Value] -> Value
 calcAnd [] = VBool True
 calcAnd (x:xs) =
-    let VBool b1 = x
-        VBool b2 = calcAnd xs
-    in VBool (b1 && b2)
+    case (x, calcAnd xs) of
+        (VBool b1, VBool b2) -> VBool (b1 && b2)
+        _ -> error "Operador and exige valores booleanos"
 
 
 calcSum :: [Value] -> Value
@@ -202,11 +208,15 @@ calcSum (x:xs) =
             case x of
                 VFloat r1 -> VFloat (r1 + r2)
                 VInt r1 -> VFloat (fromIntegral r1 + r2)
+                _ -> incompatible "+" x (VFloat r2)
 
         VInt r2 ->
             case x of
                 VFloat r1 -> VFloat (r1 + fromIntegral r2)
                 VInt r1 -> VInt (r1 + r2)
+                _ -> incompatible "+" x (VInt r2)
+
+        other -> incompatible "+" x other
 
 
 calcMinus :: [Value] -> Value
@@ -217,11 +227,15 @@ calcMinus (x:xs) =
             case x of
                 VFloat r1 -> VFloat (r1 - r2)
                 VInt r1 -> VFloat (fromIntegral r1 - r2)
+                _ -> incompatible "-" x (VFloat r2)
 
         VInt r2 ->
             case x of
                 VFloat r1 -> VFloat (r1 - fromIntegral r2)
-                VInt r1 -> VInt (r1 - r2)
+                VInt r1 -> VInt (r1 - r2)    
+                _ -> incompatible "-" x (VInt r2)
+
+        other -> incompatible "-" x other
 
 
 calcProd :: [Value] -> Value
@@ -232,11 +246,15 @@ calcProd (x:xs) =
             case x of
                 VFloat r1 -> VFloat (r1 * r2)
                 VInt r1 -> VFloat (fromIntegral r1 * r2)
+                _ -> incompatible "*" x (VFloat r2)
 
         VInt r2 ->
             case x of
                 VFloat r1 -> VFloat (r1 * fromIntegral r2)
                 VInt r1 -> VInt (r1 * r2)
+                _ -> incompatible "*" x (VInt r2)
+
+        other -> incompatible "*" x other
 
 
 calcDiv :: [Value] -> Value
@@ -247,12 +265,15 @@ calcDiv (x:xs) =
             case x of
                 VFloat r1 -> VFloat (r1 / r2)
                 VInt r1 -> VFloat (fromIntegral r1 / r2)
+                _ -> incompatible "/" x (VFloat r2)
 
         VInt r2 ->
             case x of
                 VFloat r1 -> VFloat (r1 / fromIntegral r2)
-                VInt r1 ->
-                    VFloat (fromIntegral r1 / fromIntegral r2)
+                VInt r1 -> VFloat (fromIntegral r1 / fromIntegral r2)
+                _ -> incompatible "/" x (VInt r2)
+
+        other -> incompatible "/" x other
 
 
 calcRem :: [Value] -> Value
@@ -260,6 +281,7 @@ calcRem [x] =
     case x of
         VFloat r -> VInt (round r)
         VInt _ -> x
+        _ -> error ("Tipo incompativel em %: " ++ show (getType x))
 
 calcRem (x:xs) =
     case calcRem xs of
@@ -267,11 +289,17 @@ calcRem (x:xs) =
             case x of
                 VFloat r1 -> VInt (mod (round r1) (round r2))
                 VInt r1 -> VInt (mod r1 (round r2))
+                _ -> incompatible "%" x (VFloat r2)
 
         VInt r2 ->
             case x of
                 VFloat r1 -> VInt (mod (round r1) r2)
                 VInt r1 -> VInt (mod r1 r2)
+                _ -> incompatible "%" x (VInt r2)
+
+        other -> incompatible "%" x other
+
+calcRem [] = error "Operacao de modulo sem operandos"
 
 
 calcExp :: [Value] -> Value
@@ -282,12 +310,15 @@ calcExp (x:xs) =
             case x of
                 VFloat r1 -> VFloat (r1 ^ round r2)
                 VInt r1 -> VInt (r1 ^ round r2)
+                _ -> incompatible "^" x (VFloat r2)
 
         VInt r2 ->
             case x of
                 VFloat r1 -> VFloat (r1 ^ r2)
                 VInt r1 -> VInt (r1 ^ r2)
+                _ -> incompatible "^" x (VInt r2)
 
+        other -> incompatible "^" x other
 
 -- Funções para as listas
 

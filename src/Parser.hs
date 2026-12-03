@@ -705,8 +705,18 @@ termEnd = (try increment)
         <|>
         (do
             op <- minusToken
-            exp1 <- expression
-            return ((op : (fst exp1)),Unit)
+            exp1 <- termEnd
+
+            active <- checkActive
+
+            let result_value = if active then
+                                  case snd exp1 of
+                                      VInt n -> VInt (negate n)
+                                      VFloat n -> VFloat (negate n)
+                                      _ -> error "Operador negativo exige um valor numerico"
+                              else Unit
+
+            return ((op : fst exp1), result_value)
         )
 
 literalExp :: ParsecT [Token] ProgramState IO ([Token],Value)
