@@ -15,7 +15,7 @@ data Access = IndexAccess Value | FieldAccess String
 -- não terminais
 program :: ParsecT [Token] ProgramState IO [Token]
 program = do
-            types <- typeDecls
+            types <- typeDecls <|> return []
             fs <- funcDecls
             s<-getState
             eof
