@@ -1,7 +1,9 @@
 module State where
 
+import Control.Monad (foldM)
 import Data.List (intercalate)
-import Scanner (Token)
+import Data.Maybe (isJust)
+import Scanner (ErrorKind(..), Token)
 
 data Scope = GlobalScope
            | LocalScope String
@@ -10,7 +12,6 @@ data Scope = GlobalScope
 data VarKey = VarKey
   { keyVarName    :: String
   , keyScope      :: Scope
-  , keyStackId    :: Int
   , keyFrameDepth :: Int
   } deriving (Eq, Show)
 
@@ -53,11 +54,10 @@ type TypeDef      = (String, [FieldDef])
 type TypeTable    = [TypeDef]
 type ProgramState = (VarTable, FuncTable, TypeTable, Bool)
 
+type EvalResult a = Either (ErrorKind, String) a
+
 initialState :: ProgramState
 initialState = ([], [], [], False)
-
-activeStackId :: Int
-activeStackId = 0
 
 frameMarker :: String
 frameMarker = "$FRAME$"
@@ -65,17 +65,22 @@ frameMarker = "$FRAME$"
 returnMarker :: String
 returnMarker = "$RETURN$"
 
-getType :: Value -> Type
-getType (VInt _)       = IntType
-getType (VFloat _)     = FloatType
-getType (VBool _)      = BoolType
-getType (VChar _)      = CharType
-getType (VString _)    = StringType
-getType (VList _)      = ListType
-getType VNull          = NullType
-getType (VRecord tn _) = UserType tn
-getType Unit           = UnitType
-getType (VRef _)       = error "Descritor interno VRef nao possui tipo primitivo proprio"
+getType :: Value -> EvalResult Type
+getType (VInt _)       = Right IntType
+getType (VFloat _)     = Right FloatType
+getType (VBool _)      = Right BoolType
+getType (VChar _)      = Right CharType
+getType (VString _)    = Right StringType
+getType (VList _)      = Right ListType
+getType VNull          = Right NullType
+getType (VRecord tn _) = Right (UserType tn)
+getType Unit           = Right UnitType
+getType (VRef _)       = Left (ErroSemantico, "Descritor interno de referencia nao possui tipo primitivo proprio")
+
+showTypeOf :: Value -> String
+showTypeOf v = case getType v of
+                 Right t -> show t
+                 Left _  -> "RefType"
 
 typeFromName :: String -> Type
 typeFromName "int"    = IntType
@@ -95,108 +100,125 @@ typeNameExists name tt = isPrimitiveTypeName name || any (\(tn, _) -> tn == name
 userTypeExists :: String -> TypeTable -> Bool
 userTypeExists name = any (\(tn, _) -> tn == name)
 
--- Tipos de usuario e tipos opcionais aceitam null para permitir autorreferencia e campos ausentes
-coerceForTarget :: Type -> Value -> Either String Value
+coerceForTarget :: Type -> Value -> EvalResult Value
 coerceForTarget (OptionalType _) VNull = Right VNull
 coerceForTarget (OptionalType innerType) val = coerceForTarget innerType val
 coerceForTarget (UserType _) VNull = Right VNull
-coerceForTarget targetType val
-    | targetType == actualType = Right val
-    | targetType == FloatType, VInt i <- val = Right (VFloat (fromIntegral i))
-    | otherwise =
-        Left ("Erro de tipo: esperado " ++ show targetType ++ ", recebido " ++ show actualType)
-  where
-    actualType = getType val
+coerceForTarget targetType val = do
+    actualType <- getType val
+    if targetType == actualType
+      then Right val
+      else case (targetType, val) of
+             (FloatType, VInt i) -> Right (VFloat (fromIntegral i))
+             _ -> Left (ErroSemantico, "Incompatibilidade de tipos: esperado " ++ show targetType ++ ", recebido " ++ show actualType)
 
-assignWithNullPromotion :: Type -> Value -> Either String (Type, Value)
-assignWithNullPromotion NullType val =
-    case getType val of
+assignWithNullPromotion :: Type -> Value -> EvalResult (Type, Value)
+assignWithNullPromotion NullType val = do
+    t <- getType val
+    case t of
       NullType    -> Right (NullType, VNull)
       UserType tn -> Right (OptionalType (UserType tn), val)
-      otherType   -> Left ("Erro de tipo: esperado NullType, recebido " ++ show otherType)
+      otherType   -> Left (ErroSemantico, "Incompatibilidade de tipos: esperado NullType, recebido " ++ show otherType)
 assignWithNullPromotion targetType val = do
     coercedVal <- coerceForTarget targetType val
     Right (targetType, coercedVal)
 
-calcOr :: [Value] -> Value
-calcOr [] = VBool False
-calcOr (VBool b1 : xs) =
-    case calcOr xs of
-      VBool b2 -> VBool (b1 || b2)
-      other    -> error ("Operacao 'or' invalida para o tipo " ++ show (getType other))
+calcNot :: Value -> EvalResult Value
+calcNot (VBool b) = Right (VBool (not b))
+calcNot other     = Left (ErroSemantico, "Operador 'not' requer operando booleano; recebido " ++ showTypeOf other)
+
+calcOr :: [Value] -> EvalResult Value
+calcOr [] = Right (VBool False)
+calcOr (VBool b1 : xs) = do
+    res <- calcOr xs
+    case res of
+      VBool b2 -> Right (VBool (b1 || b2))
+      other    -> Left (ErroSemantico, "Operador 'or' requer operandos booleanos; recebido " ++ showTypeOf other)
 calcOr (other : _) =
-    error ("Operacao 'or' requer operandos booleanos; recebido " ++ show (getType other))
+    Left (ErroSemantico, "Operador 'or' requer operandos booleanos; recebido " ++ showTypeOf other)
 
-calcAnd :: [Value] -> Value
-calcAnd [] = VBool True
-calcAnd (VBool b1 : xs) =
-    case calcAnd xs of
-      VBool b2 -> VBool (b1 && b2)
-      other    -> error ("Operacao 'and' invalida para o tipo " ++ show (getType other))
+calcAnd :: [Value] -> EvalResult Value
+calcAnd [] = Right (VBool True)
+calcAnd (VBool b1 : xs) = do
+    res <- calcAnd xs
+    case res of
+      VBool b2 -> Right (VBool (b1 && b2))
+      other    -> Left (ErroSemantico, "Operador 'and' requer operandos booleanos; recebido " ++ showTypeOf other)
 calcAnd (other : _) =
-    error ("Operacao 'and' requer operandos booleanos; recebido " ++ show (getType other))
+    Left (ErroSemantico, "Operador 'and' requer operandos booleanos; recebido " ++ showTypeOf other)
 
-calcSum :: [Value] -> Value
-calcSum = foldl1 addVal
+calcSum :: [Value] -> EvalResult Value
+calcSum []     = Left (ErroSemantico, "Expressao de soma vazia")
+calcSum (v:vs) = foldM addVal v vs
   where
-    addVal (VInt r1) (VInt r2)     = VInt (r1 + r2)
-    addVal (VFloat r1) (VFloat r2) = VFloat (r1 + r2)
-    addVal (VInt r1) (VFloat r2)   = VFloat (fromIntegral r1 + r2)
-    addVal (VFloat r1) (VInt r2)   = VFloat (r1 + fromIntegral r2)
+    addVal (VInt r1) (VInt r2)     = Right (VInt (r1 + r2))
+    addVal (VFloat r1) (VFloat r2) = Right (VFloat (r1 + r2))
+    addVal (VInt r1) (VFloat r2)   = Right (VFloat (fromIntegral r1 + r2))
+    addVal (VFloat r1) (VInt r2)   = Right (VFloat (r1 + fromIntegral r2))
     addVal v1 v2 =
-        error ("Operacao '+' invalida entre " ++ show (getType v1) ++ " e " ++ show (getType v2))
+        Left (ErroSemantico, "Operacao '+' invalida entre " ++ showTypeOf v1 ++ " e " ++ showTypeOf v2)
 
-calcMinus :: [Value] -> Value
-calcMinus = foldl1 subVal
+calcMinus :: [Value] -> EvalResult Value
+calcMinus []     = Left (ErroSemantico, "Expressao de subtracao vazia")
+calcMinus (v:vs) = foldM subVal v vs
   where
-    subVal (VInt r1) (VInt r2)     = VInt (r1 - r2)
-    subVal (VFloat r1) (VFloat r2) = VFloat (r1 - r2)
-    subVal (VInt r1) (VFloat r2)   = VFloat (fromIntegral r1 - r2)
-    subVal (VFloat r1) (VInt r2)   = VFloat (r1 - fromIntegral r2)
+    subVal (VInt r1) (VInt r2)     = Right (VInt (r1 - r2))
+    subVal (VFloat r1) (VFloat r2) = Right (VFloat (r1 - r2))
+    subVal (VInt r1) (VFloat r2)   = Right (VFloat (fromIntegral r1 - r2))
+    subVal (VFloat r1) (VInt r2)   = Right (VFloat (r1 - fromIntegral r2))
     subVal v1 v2 =
-        error ("Operacao '-' invalida entre " ++ show (getType v1) ++ " e " ++ show (getType v2))
+        Left (ErroSemantico, "Operacao '-' invalida entre " ++ showTypeOf v1 ++ " e " ++ showTypeOf v2)
 
-calcProd :: [Value] -> Value
-calcProd = foldl1 mulVal
+calcProd :: [Value] -> EvalResult Value
+calcProd []     = Left (ErroSemantico, "Expressao de multiplicacao vazia")
+calcProd (v:vs) = foldM mulVal v vs
   where
-    mulVal (VInt r1) (VInt r2)     = VInt (r1 * r2)
-    mulVal (VFloat r1) (VFloat r2) = VFloat (r1 * r2)
-    mulVal (VInt r1) (VFloat r2)   = VFloat (fromIntegral r1 * r2)
-    mulVal (VFloat r1) (VInt r2)   = VFloat (r1 * fromIntegral r2)
+    mulVal (VInt r1) (VInt r2)     = Right (VInt (r1 * r2))
+    mulVal (VFloat r1) (VFloat r2) = Right (VFloat (r1 * r2))
+    mulVal (VInt r1) (VFloat r2)   = Right (VFloat (fromIntegral r1 * r2))
+    mulVal (VFloat r1) (VInt r2)   = Right (VFloat (r1 * fromIntegral r2))
     mulVal v1 v2 =
-        error ("Operacao '*' invalida entre " ++ show (getType v1) ++ " e " ++ show (getType v2))
+        Left (ErroSemantico, "Operacao '*' invalida entre " ++ showTypeOf v1 ++ " e " ++ showTypeOf v2)
 
-calcDiv :: [Value] -> Value
-calcDiv = foldl1 divVal
+calcDiv :: [Value] -> EvalResult Value
+calcDiv []     = Left (ErroSemantico, "Expressao de divisao vazia")
+calcDiv (v:vs) = foldM divVal v vs
   where
-    divVal _ (VInt 0)              = error "Divisao por zero"
-    divVal _ (VFloat 0.0)          = error "Divisao por zero"
-    divVal (VInt r1) (VInt r2)     = VFloat (fromIntegral r1 / fromIntegral r2)
-    divVal (VFloat r1) (VFloat r2) = VFloat (r1 / r2)
-    divVal (VInt r1) (VFloat r2)   = VFloat (fromIntegral r1 / r2)
-    divVal (VFloat r1) (VInt r2)   = VFloat (r1 / fromIntegral r2)
+    divVal _ (VInt 0)              = Left (ErroExecucao, "Divisao por zero")
+    divVal _ (VFloat 0.0)          = Left (ErroExecucao, "Divisao por zero")
+    divVal (VInt r1) (VInt r2)     = Right (VFloat (fromIntegral r1 / fromIntegral r2))
+    divVal (VFloat r1) (VFloat r2) = Right (VFloat (r1 / r2))
+    divVal (VInt r1) (VFloat r2)   = Right (VFloat (fromIntegral r1 / r2))
+    divVal (VFloat r1) (VInt r2)   = Right (VFloat (r1 / fromIntegral r2))
     divVal v1 v2 =
-        error ("Operacao '/' invalida entre " ++ show (getType v1) ++ " e " ++ show (getType v2))
+        Left (ErroSemantico, "Operacao '/' invalida entre " ++ showTypeOf v1 ++ " e " ++ showTypeOf v2)
 
-calcRem :: [Value] -> Value
-calcRem = foldl1 remVal
+calcRem :: [Value] -> EvalResult Value
+calcRem []     = Left (ErroSemantico, "Expressao de modulo vazia")
+calcRem (v:vs) = foldM remVal v vs
   where
-    remVal _ (VInt 0)          = error "Modulo por zero"
-    remVal (VInt r1) (VInt r2) = VInt (mod r1 r2)
+    remVal _ (VInt 0)          = Left (ErroExecucao, "Modulo por zero")
+    remVal (VInt r1) (VInt r2) = Right (VInt (mod r1 r2))
     remVal v1 v2 =
-        error ("Operacao '%' requer operandos inteiros; recebido " ++ show (getType v1) ++ " e " ++ show (getType v2))
+        Left (ErroSemantico, "Operacao '%' requer operandos inteiros; recebido " ++ showTypeOf v1 ++ " e " ++ showTypeOf v2)
 
-calcExp :: [Value] -> Value
-calcExp = foldr1 expVal
+calcExp :: [Value] -> EvalResult Value
+calcExp []     = Left (ErroSemantico, "Expressao de exponenciacao vazia")
+calcExp [v]    = Right v
+calcExp (v:vs) = do
+    r <- calcExp vs
+    expVal v r
   where
-    expVal (VInt r1) (VInt r2)     = VInt (r1 ^ r2)
-    expVal (VFloat r1) (VInt r2)   = VFloat (r1 ^ r2)
-    expVal (VInt r1) (VFloat r2)   = VFloat (fromIntegral r1 ** r2)
-    expVal (VFloat r1) (VFloat r2) = VFloat (r1 ** r2)
+    expVal (VInt r1) (VInt r2)
+        | r2 < 0    = Left (ErroExecucao, "Expoente negativo nao suportado para potencia inteira")
+        | otherwise = Right (VInt (r1 ^ r2))
+    expVal (VFloat r1) (VInt r2)   = Right (VFloat (r1 ^^ r2))
+    expVal (VInt r1) (VFloat r2)   = Right (VFloat (fromIntegral r1 ** r2))
+    expVal (VFloat r1) (VFloat r2) = Right (VFloat (r1 ** r2))
     expVal v1 v2 =
-        error ("Operacao '^' invalida entre " ++ show (getType v1) ++ " e " ++ show (getType v2))
+        Left (ErroSemantico, "Operacao '^' invalida entre " ++ showTypeOf v1 ++ " e " ++ showTypeOf v2)
 
-compareValues :: String -> Value -> Value -> Either String Ordering
+compareValues :: String -> Value -> Value -> EvalResult Ordering
 compareValues _ (VInt a) (VInt b)       = Right (compare a b)
 compareValues _ (VFloat a) (VFloat b)   = Right (compare a b)
 compareValues _ (VInt a) (VFloat b)     = Right (compare (fromIntegral a) b)
@@ -204,21 +226,21 @@ compareValues _ (VFloat a) (VInt b)     = Right (compare a (fromIntegral b))
 compareValues _ (VChar a) (VChar b)     = Right (compare a b)
 compareValues _ (VString a) (VString b) = Right (compare a b)
 compareValues op v1 v2 =
-    Left ("Operacao relacional '" ++ op ++ "' invalida entre tipos incompativeis: "
-          ++ show (getType v1) ++ " e " ++ show (getType v2))
+    Left (ErroSemantico, "Operacao relacional '" ++ op ++ "' invalida entre tipos incompativeis: "
+          ++ showTypeOf v1 ++ " e " ++ showTypeOf v2)
 
-equalValues :: Value -> Value -> Either String Bool
-equalValues (VInt a) (VInt b)           = Right (a == b)
-equalValues (VFloat a) (VFloat b)       = Right (a == b)
-equalValues (VInt a) (VFloat b)         = Right (fromIntegral a == b)
-equalValues (VFloat a) (VInt b)         = Right (a == fromIntegral b)
-equalValues (VBool a) (VBool b)         = Right (a == b)
-equalValues (VChar a) (VChar b)         = Right (a == b)
-equalValues (VString a) (VString b)     = Right (a == b)
-equalValues VNull VNull                 = Right True
-equalValues VNull (VRecord _ _)         = Right False
-equalValues (VRecord _ _) VNull         = Right False
-equalValues (VRecord t1 f1) (VRecord t2 f2)
+equalValues :: String -> Value -> Value -> EvalResult Bool
+equalValues _ (VInt a) (VInt b)           = Right (a == b)
+equalValues _ (VFloat a) (VFloat b)       = Right (a == b)
+equalValues _ (VInt a) (VFloat b)         = Right (fromIntegral a == b)
+equalValues _ (VFloat a) (VInt b)         = Right (a == fromIntegral b)
+equalValues _ (VBool a) (VBool b)         = Right (a == b)
+equalValues _ (VChar a) (VChar b)         = Right (a == b)
+equalValues _ (VString a) (VString b)     = Right (a == b)
+equalValues _ VNull VNull                 = Right True
+equalValues _ VNull (VRecord _ _)         = Right False
+equalValues _ (VRecord _ _) VNull         = Right False
+equalValues op (VRecord t1 f1) (VRecord t2 f2)
     | t1 /= t2 || length f1 /= length f2 = Right False
     | otherwise = equalFields f1 f2
   where
@@ -226,20 +248,20 @@ equalValues (VRecord t1 f1) (VRecord t2 f2)
     equalFields ((k1, v1):xs) ((k2, v2):ys)
         | k1 /= k2  = Right False
         | otherwise = do
-            eqVal <- equalValues v1 v2
+            eqVal <- equalValues op v1 v2
             if eqVal then equalFields xs ys else Right False
     equalFields _ _ = Right False
-equalValues (VList l1) (VList l2)       = equalLists l1 l2
+equalValues op (VList l1) (VList l2)      = equalLists l1 l2
   where
     equalLists [] []         = Right True
     equalLists (x:xs) (y:ys) = do
-        eqHead <- equalValues x y
+        eqHead <- equalValues op x y
         if eqHead then equalLists xs ys else Right False
     equalLists _ _           = Right False
-equalValues Unit Unit                   = Right True
-equalValues v1 v2 =
-    Left ("Operacao '==' invalida entre tipos incompativeis: "
-          ++ show (getType v1) ++ " e " ++ show (getType v2))
+equalValues _ Unit Unit                   = Right True
+equalValues op v1 v2 =
+    Left (ErroSemantico, "Operacao '" ++ op ++ "' invalida entre tipos incompativeis: "
+          ++ showTypeOf v1 ++ " e " ++ showTypeOf v2)
 
 formatValue :: Value -> String
 formatValue (VInt a)    = show a
@@ -311,81 +333,75 @@ replaceFrame targetDepth targetScope newEntries ((d, sc, entries):xs)
     | targetDepth == d && targetScope == sc = (d, sc, newEntries) : xs
     | otherwise                             = (d, sc, entries) : replaceFrame targetDepth targetScope newEntries xs
 
-resolveVarKey :: String -> VarTable -> Either String (VarKey, Type)
+resolveVarKey :: String -> VarTable -> EvalResult (VarKey, Type)
 resolveVarKey name vt =
     let frames = splitFrames vt
     in case frames of
-         [] -> Left "Pilha de execucao vazia"
+         [] -> Left (ErroExecucao, "Pilha de execucao vazia")
          ((topDepth, topScope, topEntries):_) ->
              case lookupEntry name topEntries of
                Just (_, t, VRef targetKey) -> Right (targetKey, t)
-               Just (_, t, _)              -> Right (VarKey name topScope activeStackId topDepth, t)
+               Just (_, t, _)              -> Right (VarKey name topScope topDepth, t)
                Nothing ->
                    let (baseDepth, baseScope, baseEntries) = last frames
                    in case lookupEntry name baseEntries of
                         Just (_, t, VRef targetKey) -> Right (targetKey, t)
-                        Just (_, t, _)              -> Right (VarKey name baseScope activeStackId baseDepth, t)
-                        Nothing                     -> Left ("Variavel nao declarada: " ++ name)
+                        Just (_, t, _)              -> Right (VarKey name baseScope baseDepth, t)
+                        Nothing                     -> Left (ErroSemantico, "Variavel nao declarada: '" ++ name ++ "'")
 
-lookupByKey :: VarKey -> VarTable -> (Type, Value)
-lookupByKey key vt
-    | keyStackId key /= activeStackId =
-        error ("Pilha de execucao inexistente: " ++ show (keyStackId key))
-    | otherwise =
-        let frames = splitFrames vt
-        in case findFrame (keyFrameDepth key) (keyScope key) frames of
-             Just entries ->
-                 case lookupEntry (keyVarName key) entries of
-                   Just (_, _, VRef nextKey) -> lookupByKey nextKey vt
-                   Just (_, t, v)            -> (t, v)
-                   Nothing ->
-                       error ("Variavel '" ++ keyVarName key ++ "' nao encontrada no escopo alvo")
-             Nothing ->
-                 error ("Quadro de ativacao inexistente na profundidade " ++ show (keyFrameDepth key))
+lookupByKey :: VarKey -> VarTable -> EvalResult (Type, Value)
+lookupByKey key vt =
+    let frames = splitFrames vt
+    in case findFrame (keyFrameDepth key) (keyScope key) frames of
+         Just entries ->
+             case lookupEntry (keyVarName key) entries of
+               Just (_, _, VRef nextKey) -> lookupByKey nextKey vt
+               Just (_, t, v)            -> Right (t, v)
+               Nothing ->
+                   Left (ErroExecucao, "Variavel '" ++ keyVarName key ++ "' nao encontrada no escopo de referencia")
+         Nothing ->
+             Left (ErroExecucao, "Quadro de ativacao inexistente na profundidade " ++ show (keyFrameDepth key))
 
-updateByKey :: VarKey -> Value -> VarTable -> Either String VarTable
-updateByKey key newVal vt
-    | keyStackId key /= activeStackId =
-        Left ("Pilha de execucao inexistente: " ++ show (keyStackId key))
-    | otherwise =
-        newVal `seq`
-        let frames = splitFrames vt
-        in case findFrame (keyFrameDepth key) (keyScope key) frames of
-             Just entries ->
-                 case lookupEntry (keyVarName key) entries of
-                   Just (_, _, VRef nextKey) -> updateByKey nextKey newVal vt
-                   Just (_, targetType, _) -> do
-                       (updatedType, coercedVal) <- assignWithNullPromotion targetType newVal
-                       coercedVal `seq`
-                           let updatedFrames = replaceFrame (keyFrameDepth key) (keyScope key)
-                                                 (upsertEntry (keyVarName key, updatedType, coercedVal) entries) frames
-                           in Right (rebuildVarTable updatedFrames)
-                   Nothing ->
-                       Left ("Variavel '" ++ keyVarName key ++ "' nao encontrada para atribuicao por referencia")
-             Nothing ->
-                 Left ("Quadro de ativacao inexistente na profundidade " ++ show (keyFrameDepth key))
+updateByKey :: VarKey -> Value -> VarTable -> EvalResult VarTable
+updateByKey key newVal vt =
+    newVal `seq`
+    let frames = splitFrames vt
+    in case findFrame (keyFrameDepth key) (keyScope key) frames of
+         Just entries ->
+             case lookupEntry (keyVarName key) entries of
+               Just (_, _, VRef nextKey) -> updateByKey nextKey newVal vt
+               Just (_, targetType, _) -> do
+                   (updatedType, coercedVal) <- assignWithNullPromotion targetType newVal
+                   coercedVal `seq`
+                       let updatedFrames = replaceFrame (keyFrameDepth key) (keyScope key)
+                                             (upsertEntry (keyVarName key, updatedType, coercedVal) entries) frames
+                       in Right (rebuildVarTable updatedFrames)
+               Nothing ->
+                   Left (ErroExecucao, "Variavel '" ++ keyVarName key ++ "' nao encontrada para atribuicao por referencia")
+         Nothing ->
+             Left (ErroExecucao, "Quadro de ativacao inexistente na profundidade " ++ show (keyFrameDepth key))
 
-var_search :: String -> ProgramState -> (String, Type, Value)
+var_search :: String -> ProgramState -> EvalResult (String, Type, Value)
 var_search name (vt, _, _, _) =
     let frames = splitFrames vt
     in case frames of
-         [] -> error "Pilha de execucao vazia"
+         [] -> Left (ErroExecucao, "Pilha de execucao vazia")
          ((_, _, topEntries):_) ->
              case lookupEntry name topEntries of
-               Just (_, _, VRef key) ->
-                   let (t, v) = lookupByKey key vt
-                   in (name, t, v)
-               Just (_, t, v) -> (name, t, v)
+               Just (_, _, VRef key) -> do
+                   (t, v) <- lookupByKey key vt
+                   Right (name, t, v)
+               Just (_, t, v) -> Right (name, t, v)
                Nothing ->
                    let (_, _, baseEntries) = last frames
                    in case lookupEntry name baseEntries of
-                        Just (_, _, VRef key) ->
-                            let (t, v) = lookupByKey key vt
-                            in (name, t, v)
-                        Just (_, t, v) -> (name, t, v)
-                        Nothing        -> error ("Variavel nao declarada: " ++ name)
+                        Just (_, _, VRef key) -> do
+                            (t, v) <- lookupByKey key vt
+                            Right (name, t, v)
+                        Just (_, t, v) -> Right (name, t, v)
+                        Nothing        -> Left (ErroSemantico, "Variavel nao declarada: '" ++ name ++ "'")
 
-assignVar :: String -> Value -> ProgramState -> Either String ProgramState
+assignVar :: String -> Value -> ProgramState -> EvalResult ProgramState
 assignVar name v (vt, ft, tt, act) =
     v `seq`
     let ((topDepth, topScope, topEntries):rest) = splitFrames vt
@@ -398,18 +414,18 @@ assignVar name v (vt, ft, tt, act) =
              coercedVal `seq`
                  let updatedFrames = (topDepth, topScope, upsertEntry (name, updatedType, coercedVal) topEntries) : rest
                  in Right (rebuildVarTable updatedFrames, ft, tt, act)
-         Nothing ->
-             let inferredType = getType v
-             in inferredType `seq`
-                let updatedFrames = (topDepth, topScope, upsertEntry (name, inferredType, v) topEntries) : rest
-                in Right (rebuildVarTable updatedFrames, ft, tt, act)
+         Nothing -> do
+             inferredType <- getType v
+             inferredType `seq`
+                 let updatedFrames = (topDepth, topScope, upsertEntry (name, inferredType, v) topEntries) : rest
+                 in Right (rebuildVarTable updatedFrames, ft, tt, act)
 
-mutateExistingVar :: String -> Value -> ProgramState -> Either String ProgramState
+mutateExistingVar :: String -> Value -> ProgramState -> EvalResult ProgramState
 mutateExistingVar name v (vt, ft, tt, act) =
     v `seq`
     let frames = splitFrames vt
     in case frames of
-         [] -> Left "Pilha de execucao vazia"
+         [] -> Left (ErroExecucao, "Pilha de execucao vazia")
          ((topDepth, topScope, topEntries):rest) ->
              case lookupEntry name topEntries of
                Just (_, _, VRef targetKey) -> do
@@ -422,7 +438,7 @@ mutateExistingVar name v (vt, ft, tt, act) =
                        in Right (rebuildVarTable updatedFrames, ft, tt, act)
                Nothing ->
                    case rest of
-                     [] -> Left ("Variavel nao declarada: " ++ name)
+                     [] -> Left (ErroSemantico, "Variavel nao declarada: '" ++ name ++ "'")
                      _  ->
                          let (baseDepth, baseScope, baseEntries) = last frames
                          in case lookupEntry name baseEntries of
@@ -432,16 +448,7 @@ mutateExistingVar name v (vt, ft, tt, act) =
                                       let updatedFrames = replaceFrame baseDepth baseScope
                                                             (upsertEntry (name, existingType, coercedVal) baseEntries) frames
                                       in Right (rebuildVarTable updatedFrames, ft, tt, act)
-                              Nothing -> Left ("Variavel nao declarada: " ++ name)
-
-variable_insert :: (String, Type, Value) -> ProgramState -> ProgramState
-variable_insert (name, _, v) s =
-    case assignVar name v s of
-      Right s'  -> s'
-      Left err  -> error err
-
-variable_update :: (String, Type, Value) -> ProgramState -> ProgramState
-variable_update = variable_insert
+                              Nothing -> Left (ErroSemantico, "Variavel nao declarada: '" ++ name ++ "'")
 
 bindLocalEntry :: VarEntry -> ProgramState -> ProgramState
 bindLocalEntry entry (vt, ft, tt, act) =
@@ -459,8 +466,10 @@ popFrame (vt, ft, tt, act) =
          (_:below) -> (below, ft, tt, act)
          []        -> ([], ft, tt, act)
 
-setReturnVal :: Value -> ProgramState -> ProgramState
-setReturnVal val = val `seq` bindLocalEntry (returnMarker, getType val, val)
+setReturnVal :: Value -> ProgramState -> EvalResult ProgramState
+setReturnVal val s = do
+    t <- getType val
+    Right (val `seq` bindLocalEntry (returnMarker, t, val) s)
 
 getReturnVal :: ProgramState -> Maybe Value
 getReturnVal (vt, _, _, _) =
@@ -469,21 +478,23 @@ getReturnVal (vt, _, _, _) =
          Just (_, _, v) -> Just v
          Nothing        -> Nothing
 
--- Gerenciamento de funcoes e tipos de usuario
-func_insert_checked :: FuncEntry -> ProgramState -> Either String ProgramState
+hasReturned :: ProgramState -> Bool
+hasReturned = isJust . getReturnVal
+
+func_insert_checked :: FuncEntry -> ProgramState -> EvalResult ProgramState
 func_insert_checked entry@(fName, _, _) (vt, ft, tt, act)
     | userTypeExists fName tt =
-        Left ("Erro semantico: ja existe um tipo declarado com o nome '" ++ fName ++ "'")
+        Left (ErroSemantico, "Ja existe um tipo declarado com o nome '" ++ fName ++ "'")
     | otherwise =
         case lookupFunc fName ft of
-          Just _  -> Left ("Erro semantico: subprograma '" ++ fName ++ "' ja declarado")
+          Just _  -> Left (ErroSemantico, "Subprograma '" ++ fName ++ "' ja declarado")
           Nothing -> Right (vt, ft ++ [entry], tt, act)
 
-func_search :: String -> ProgramState -> FuncEntry
+func_search :: String -> ProgramState -> EvalResult FuncEntry
 func_search fName (_, ft, _, _) =
     case lookupFunc fName ft of
-      Just entry -> entry
-      Nothing    -> error ("Subprograma nao declarado: " ++ fName)
+      Just entry -> Right entry
+      Nothing    -> Left (ErroSemantico, "Subprograma nao declarado: '" ++ fName ++ "'")
 
 lookupFunc :: String -> FuncTable -> Maybe FuncEntry
 lookupFunc _ [] = Nothing
@@ -491,16 +502,16 @@ lookupFunc target (entry@(n, _, _):xs)
     | target == n = Just entry
     | otherwise   = lookupFunc target xs
 
-type_insert_checked :: TypeDef -> ProgramState -> Either String ProgramState
+type_insert_checked :: TypeDef -> ProgramState -> EvalResult ProgramState
 type_insert_checked def@(tName, fieldDefs) (vt, ft, tt, act)
     | isPrimitiveTypeName tName =
-        Left ("Erro semantico: nome reservado de tipo '" ++ tName ++ "'")
+        Left (ErroSemantico, "Nome reservado de tipo: '" ++ tName ++ "'")
     | userTypeExists tName tt =
-        Left ("Erro semantico: tipo '" ++ tName ++ "' ja declarado")
+        Left (ErroSemantico, "Tipo '" ++ tName ++ "' ja declarado")
     | Just _ <- lookupFunc tName ft =
-        Left ("Erro semantico: ja existe um subprograma declarado com o nome '" ++ tName ++ "'")
+        Left (ErroSemantico, "Ja existe um subprograma declarado com o nome '" ++ tName ++ "'")
     | hasDuplicateFields (map fst fieldDefs) [] =
-        Left ("Erro semantico: campos duplicados na definicao do tipo '" ++ tName ++ "'")
+        Left (ErroSemantico, "Campos duplicados na definicao do tipo '" ++ tName ++ "'")
     | otherwise =
         Right (vt, ft, tt ++ [def], act)
   where
@@ -515,10 +526,10 @@ lookupTypeDef target ((n, fields):xs)
     | target == n = Just fields
     | otherwise   = lookupTypeDef target xs
 
-record_create :: String -> [(String, Value)] -> TypeTable -> Either String Value
+record_create :: String -> [(String, Value)] -> TypeTable -> EvalResult Value
 record_create typeName providedFields tt =
     case lookupTypeDef typeName tt of
-      Nothing -> Left ("Tipo nao declarado: " ++ typeName)
+      Nothing -> Left (ErroSemantico, "Tipo nao declarado: '" ++ typeName ++ "'")
       Just declaredFields -> do
           checkDuplicateProvided (map fst providedFields) []
           checkUnknownFields providedFields declaredFields
@@ -527,13 +538,13 @@ record_create typeName providedFields tt =
   where
     checkDuplicateProvided [] _ = Right ()
     checkDuplicateProvided (f:fs) seen
-        | f `elem` seen = Left ("Campo '" ++ f ++ "' informado em duplicidade na construcao de " ++ typeName)
+        | f `elem` seen = Left (ErroSemantico, "Campo '" ++ f ++ "' informado em duplicidade na construcao de '" ++ typeName ++ "'")
         | otherwise     = checkDuplicateProvided fs (f : seen)
 
     checkUnknownFields [] _ = Right ()
     checkUnknownFields ((f, _):fs) decls =
         case lookup f decls of
-          Nothing -> Left ("Campo '" ++ f ++ "' nao existe no tipo " ++ typeName)
+          Nothing -> Left (ErroSemantico, "Campo '" ++ f ++ "' nao existe no tipo '" ++ typeName ++ "'")
           Just _  -> checkUnknownFields fs decls
 
     buildFields [] = Right []
@@ -551,33 +562,33 @@ record_create typeName providedFields tt =
                 UserType _ -> do
                     rest <- buildFields fs
                     Right ((fName, VNull) : rest)
-                _ -> Left ("Campo obrigatorio '" ++ fName ++ "' ausente na construcao de " ++ typeName)
+                _ -> Left (ErroSemantico, "Campo obrigatorio '" ++ fName ++ "' ausente na construcao de '" ++ typeName ++ "'")
 
-record_get :: Value -> String -> Either String Value
+record_get :: Value -> String -> EvalResult Value
 record_get (VRecord tName fields) fieldName =
     case lookup fieldName fields of
       Just val -> Right val
-      Nothing  -> Left ("Campo '" ++ fieldName ++ "' nao encontrado no registro de tipo " ++ tName)
+      Nothing  -> Left (ErroSemantico, "Campo '" ++ fieldName ++ "' nao encontrado no registro de tipo '" ++ tName ++ "'")
 record_get VNull fieldName =
-    Left ("Tentativa de acessar o campo '" ++ fieldName ++ "' em um valor null")
+    Left (ErroExecucao, "Tentativa de acessar o campo '" ++ fieldName ++ "' em uma referencia nula (null)")
 record_get other _ =
-    Left ("Acesso por ponto exige um registro; recebido " ++ show (getType other))
+    Left (ErroSemantico, "Acesso por ponto exige um registro; recebido " ++ showTypeOf other)
 
-record_update_checked :: Value -> String -> Value -> TypeTable -> Either String Value
+record_update_checked :: Value -> String -> Value -> TypeTable -> EvalResult Value
 record_update_checked (VRecord tName fields) fieldName newVal tt =
     case lookupTypeDef tName tt of
-      Nothing -> Left ("Tipo de registro desconhecido: " ++ tName)
+      Nothing -> Left (ErroSemantico, "Tipo de registro desconhecido: '" ++ tName ++ "'")
       Just fieldDefs ->
           case lookup fieldName fieldDefs of
-            Nothing -> Left ("Campo '" ++ fieldName ++ "' nao existe no tipo " ++ tName)
+            Nothing -> Left (ErroSemantico, "Campo '" ++ fieldName ++ "' nao existe no tipo '" ++ tName ++ "'")
             Just expectedType -> do
                 coerced <- coerceForTarget expectedType newVal
                 let updatedFields = map (\(fn, fv) -> if fn == fieldName then (fn, coerced) else (fn, fv)) fields
                 Right (VRecord tName updatedFields)
 record_update_checked VNull fieldName _ _ =
-    Left ("Tentativa de modificar o campo '" ++ fieldName ++ "' em um valor null")
+    Left (ErroExecucao, "Tentativa de modificar o campo '" ++ fieldName ++ "' em uma referencia nula (null)")
 record_update_checked other _ _ _ =
-    Left ("Atribuicao de campo exige um registro; recebido " ++ show (getType other))
+    Left (ErroSemantico, "Atribuicao de campo exige um registro; recebido " ++ showTypeOf other)
 
 getActive :: ProgramState -> Bool
 getActive (_, _, _, act) = act

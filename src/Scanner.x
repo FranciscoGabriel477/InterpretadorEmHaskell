@@ -17,7 +17,6 @@ tokens :-
   type                                   { \p s -> Token p DefineType }
   "&"                                    { \p s -> Token p Ref }
   ","                                    { \p s -> Token p Comma }
-  ";"                                    { \p s -> Token p SemiColon }
   ":"                                    { \p s -> Token p Colon }
   "."                                    { \p s -> Token p Dot }
   "("                                    { \p s -> Token p LeftParentesis }
@@ -43,9 +42,11 @@ tokens :-
   return                                 { \p s -> Token p Return }
   or                                     { \p s -> Token p Or }
   and                                    { \p s -> Token p And }
+  not                                    { \p s -> Token p Not }
   \>=                                    { \p s -> Token p GreaterEq }
   \<=                                    { \p s -> Token p LessEq }
   \==                                    { \p s -> Token p Equal }
+  \!=                                    { \p s -> Token p NotEqual }
   \>                                     { \p s -> Token p Greater }
   \<                                     { \p s -> Token p Less }
   =                                      { \p s -> Token p Assign }
@@ -76,7 +77,6 @@ data TokenClass =
   Func |
   DefineType |
   Ref |
-  SemiColon |
   Comma |
   Colon |
   Dot |
@@ -91,6 +91,7 @@ data TokenClass =
   Return |
   And |
   Or |
+  Not |
   If |
   EndIf |
   Else |
@@ -104,6 +105,7 @@ data TokenClass =
   Less |
   LessEq |
   Equal |
+  NotEqual |
   Plus |
   Minus |
   Times |
@@ -122,9 +124,51 @@ data TokenClass =
   String String
   deriving (Eq, Show)
 
-getTokens :: FilePath -> IO [Token]
+data ErrorKind
+  = ErroLexico
+  | ErroSintatico
+  | ErroSemantico
+  | ErroExecucao
+  deriving (Eq, Read, Show)
+
+data InterpreterError = InterpreterError
+  { errKind    :: ErrorKind
+  , errPos     :: Maybe (Int, Int)
+  , errMessage :: String
+  } deriving (Eq, Show)
+
+errorKindLabel :: ErrorKind -> String
+errorKindLabel ErroLexico    = "Erro Lexico"
+errorKindLabel ErroSintatico = "Erro Sintatico"
+errorKindLabel ErroSemantico = "Erro Semantico"
+errorKindLabel ErroExecucao  = "Erro de Execucao"
+
+formatInterpreterError :: FilePath -> InterpreterError -> String
+formatInterpreterError filePath (InterpreterError kind mPos msg) =
+  let loc = case mPos of
+              Just (linha, coluna) -> " (linha " ++ show linha ++ ", coluna " ++ show coluna ++ ")"
+              Nothing              -> ""
+   in "[" ++ errorKindLabel kind ++ "] " ++ filePath ++ loc ++ ": " ++ msg
+
+scanTokens :: String -> Either InterpreterError [Token]
+scanTokens str = go (alexStartPos, '\n', [], str)
+  where
+    go inp@(pos, _, _, s) =
+      case alexScan inp 0 of
+        AlexEOF -> Right []
+        AlexError (AlexPn _ line col, _, _, rest) ->
+          let detalhe = case rest of
+                          (c:_) -> " proximo a '" ++ [c] ++ "'"
+                          []    -> " no fim do arquivo"
+           in Left (InterpreterError ErroLexico (Just (line, col)) ("Simbolo ou token invalido" ++ detalhe))
+        AlexSkip inp' _ -> go inp'
+        AlexToken inp' len act -> do
+          rest <- go inp'
+          Right (act pos (take len s) : rest)
+
+getTokens :: FilePath -> IO (Either InterpreterError [Token])
 getTokens fn = do
-                  fh <- openFile fn ReadMode
-                  s <- hGetContents fh
-                  return (alexScanTokens s)
+  fh <- openFile fn ReadMode
+  s <- hGetContents fh
+  return (scanTokens s)
 }

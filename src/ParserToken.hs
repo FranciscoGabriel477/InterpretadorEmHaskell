@@ -17,9 +17,6 @@ idToken = tokenPrim show update_pos get_token where
 refToken :: ParsecT [Token] st IO Token
 refToken = tokenPrim show update_pos (genGetToken Ref)
 
-semiColonToken :: ParsecT [Token] st IO Token
-semiColonToken = tokenPrim show update_pos (genGetToken SemiColon)
-
 commaToken :: ParsecT [Token] st IO Token
 commaToken = tokenPrim show update_pos (genGetToken Comma)
 
@@ -101,11 +98,17 @@ lessEqToken = tokenPrim show update_pos (genGetToken LessEq)
 equalToken :: ParsecT [Token] st IO Token
 equalToken = tokenPrim show update_pos (genGetToken Equal)
 
+notEqualToken :: ParsecT [Token] st IO Token
+notEqualToken = tokenPrim show update_pos (genGetToken NotEqual)
+
 orToken :: ParsecT [Token] st IO Token
 orToken = tokenPrim show update_pos (genGetToken Or)
 
 andToken :: ParsecT [Token] st IO Token
 andToken = tokenPrim show update_pos (genGetToken And)
+
+notToken :: ParsecT [Token] st IO Token
+notToken = tokenPrim show update_pos (genGetToken Not)
 
 plusToken :: ParsecT [Token] st IO Token
 plusToken = tokenPrim show update_pos (genGetToken Plus)
