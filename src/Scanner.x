@@ -63,6 +63,7 @@ tokens :-
   $alpha [$alpha $digit \_ \']*          { \p s -> Token p (Id s)}
   \' $alpha \'                           { \p s -> Token p (Char (s !! 1))}
   \" [$alpha $digit \x20 \! \? \. \, \: \; \_ \' \- \( \) \[ \]]* \" { \p s -> Token p (String (init (tail s))) }
+  .                                      { lexicalError }
 
 {
 
@@ -128,4 +129,10 @@ getTokens fn = do
                   fh <- openFile fn ReadMode;
                   s <- hGetContents fh;
                   return (alexScanTokens s)
+
+lexicalError :: AlexPosn -> String -> Token
+lexicalError (AlexPn _ line column) s =
+    error ("[ERRO LEXICO] Caractere invalido " ++ show s ++
+           " na linha " ++ show line ++
+           ", coluna " ++ show column)
 }
